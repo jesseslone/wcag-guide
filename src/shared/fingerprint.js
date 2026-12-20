@@ -35,8 +35,15 @@ export function normalizeSelector(selector = "") {
   return withoutVolatileClasses.replace(/\s+/g, " ").trim();
 }
 
+// Diagram libraries (Mermaid, charts) render an <svg> whose size and
+// generated id change with the layout, so those attributes are left out of an
+// svg snippet. Other snippets are unchanged, which keeps their fingerprints.
+const VOLATILE_SVG_ATTRIBUTES = /\s(?:viewBox|width|height|style|id)="[^"]*"/g;
+
 export function normalizeSnippet(snippet = "") {
-  return snippet.replace(/\s+/g, " ").trim().slice(0, 256);
+  const collapsed = snippet.replace(/\s+/g, " ").trim();
+  const stable = /^<svg[\s>]/i.test(collapsed) ? collapsed.replace(VOLATILE_SVG_ATTRIBUTES, "") : collapsed;
+  return stable.slice(0, 256);
 }
 
 export function buildFindingFingerprint({

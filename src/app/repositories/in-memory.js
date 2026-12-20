@@ -16,7 +16,8 @@ function mapScanTarget(record) {
     siteKey: record.siteKey,
     environment: record.environment,
     branch: record.branch,
-    baseUrl: record.baseUrl
+    baseUrl: record.baseUrl,
+    rescanEveryDays: record.rescanEveryDays ?? null
   };
 }
 
@@ -27,9 +28,20 @@ function mapRunRecord(record) {
     mode: record.mode,
     state: record.state,
     reason: record.reason ?? null,
+    attention: record.attention ?? null,
+    cancelRequestedAt: record.cancelRequestedAt ?? null,
+    failureReason: record.failureReason ?? null,
+    stopReason: record.stopReason ?? null,
+    pagesFailed: record.pagesFailed ?? [],
+    pagesMissingStyles: record.pagesMissingStyles ?? [],
+    pagesLostText: record.pagesLostText ?? [],
+    pagesSkippedByRobots: record.pagesSkippedByRobots ?? [],
+    sitemapUrls: record.sitemapUrls ?? 0,
+    detailsCollected: Boolean(record.detailsCollected),
     scanOptions: clone(record.scanOptions ?? {}),
     scannerContext: clone(record.scannerContext ?? {}),
     pagesScanned: record.pagesScanned ?? 0,
+    lastPageUrl: record.lastPageUrl ?? null,
     findingsTotal: record.findingsTotal ?? 0,
     newCount: record.newCount ?? 0,
     resolvedCount: record.resolvedCount ?? 0,
@@ -61,10 +73,11 @@ function mapInstanceRecord(record) {
     pageId: record.pageId,
     pageUrl: record.rawUrl,
     normalizedUrl: record.normalizedUrl,
-    selector: record.normalizedSelector,
+    selector: record.rawSelector ?? record.normalizedSelector,
     snippet: record.snippet ?? "",
     failureSummary: record.failureSummary ?? null,
-    detectedAt: record.detectedAt
+    detectedAt: record.detectedAt,
+    diffStatus: record.diffStatus ?? null
   };
 }
 
@@ -76,6 +89,10 @@ export class InMemoryRepository {
     this.findingInstances = new Map();
     this.statusEvents = new Map();
     this.ruleMetadata = new Map();
+    this.reviewItems = (initialState.reviewItems ?? []).map(clone);
+    this.documents = (initialState.documents ?? []).map(clone);
+    this.runPages = (initialState.runPages ?? []).map(clone);
+    this.evidence = (initialState.evidence ?? []).map(clone);
     this.options = {
       failStatusUpdateTransaction: false,
       ...options
@@ -99,6 +116,31 @@ export class InMemoryRepository {
     for (const record of initialState.statusEvents ?? []) {
       this.statusEvents.set(record.id, clone(record));
     }
+  }
+
+  async listFindingEvidence(findingId) {
+    return this.evidence
+      .filter((row) => row.findingId === findingId)
+      .map(({ findingId: _ignored, image, ...row }) => ({ ...row, has_image: image != null, width: row.width ?? null, height: row.height ?? null }));
+  }
+
+  async listRunEvidencePairs(scanRunId) {
+    return this.evidence
+      .filter((row) => row.scan_run_id === scanRunId && row.state === "absent")
+      .map((after) => {
+        const before = this.evidence.find((row) => row.cause_key === after.cause_key && row.state === "present" && row.scan_run_id !== scanRunId);
+        return {
+          cause_key: after.cause_key, rule_id: after.rule_id, page_url: after.page_url, selector: after.selector,
+          after_id: after.id, after_state: after.state, after_has_image: after.image != null,
+          before_id: before?.id ?? null, before_run_id: before?.scan_run_id ?? null, before_has_image: before?.image != null,
+          finding_id: after.findingId ?? null
+        };
+      });
+  }
+
+  async getEvidenceImage(evidenceId) {
+    const row = this.evidence.find((candidate) => candidate.id === evidenceId);
+    return row?.image == null ? null : Buffer.from(row.image, "base64");
   }
 
   async createScanRun({
@@ -162,6 +204,54 @@ export class InMemoryRepository {
       .filter((target) => (environment ? target.environment === environment : true))
       .filter((target) => (branch ? target.branch === branch : true))
       .map(mapScanTarget);
+  }
+
+  async setManualReview(scanTargetId, review) {
+    this.manualReviews = (this.manualReviews ?? []).filter(
+      (item) => !(item.scanTargetId === scanTargetId && item.subject === review.subject)
+    );
+    this.manualReviews.push({ scanTargetId, ...clone(review) });
+  }
+
+  async deleteManualReview(scanTargetId, subject) {
+    this.manualReviews = (this.manualReviews ?? []).filter(
+      (item) => !(item.scanTargetId === scanTargetId && item.subject === subject)
+    );
+  }
+
+  async createReportedIssue(scanTargetId, issue) {
+    this.reportedIssues = this.reportedIssues ?? [];
+    const record = { id: randomUUID(), scanTargetId, ...clone(issue), status: "open", note: null, updatedBy: null, updatedAt: issue.createdAt };
+    this.reportedIssues.push(record);
+    return clone(record);
+  }
+
+  async updateReportedIssue(id, { status, note, updatedBy, updatedAt }) {
+    const record = (this.reportedIssues ?? []).find((item) => item.id === id);
+    if (!record) {
+      return null;
+    }
+    Object.assign(record, { status, note, updatedBy, updatedAt });
+    return clone(record);
+  }
+
+  async listReportedIssues(scanTargetId) {
+    return (this.reportedIssues ?? []).filter((item) => item.scanTargetId === scanTargetId).map(clone);
+  }
+
+  async listManualReviews(scanTargetId) {
+    return (this.manualReviews ?? []).filter((item) => item.scanTargetId === scanTargetId).map(clone);
+  }
+
+  async setRescanSchedule({ site_key: siteKey, environment, branch }, days) {
+    const target = Array.from(this.scanTargets.values()).find(
+      (record) => record.siteKey === siteKey && record.environment === environment && record.branch === branch
+    );
+    if (!target) {
+      return null;
+    }
+    target.rescanEveryDays = days;
+    return mapScanTarget(target);
   }
 
   async upsertScanTarget(scanTarget) {
@@ -228,10 +318,50 @@ export class InMemoryRepository {
     };
   }
 
-  async deleteScanRun(scanRunId) {
+  async listRecordedNames() {
+    return [
+      ...[...this.statusEvents.values()].map((event) => event.changedBy),
+      ...(this.manualReviews ?? []).map((review) => review.recordedBy),
+      ...(this.deletedRuns ?? []).map((item) => item.deletedBy)
+    ].filter(Boolean);
+  }
+
+  async listDeletedRuns(scanTargetId) {
+    return (this.deletedRuns ?? []).filter((item) => item.scanTargetId === scanTargetId).map(clone);
+  }
+
+  async listRunPages(scanRunId) {
+    return (this.runPages ?? []).filter((page) => page.scanRunId === scanRunId).map((page) => page.url).sort();
+  }
+
+  async listRunDocuments(scanRunId) {
+    return (this.documents ?? []).filter((document) => document.scanRunId === scanRunId);
+  }
+
+  async listRunReviewItems(scanRunId) {
+    return (this.reviewItems ?? []).filter((item) => item.scanRunId === scanRunId);
+  }
+
+  async cancelScanRun(scanRunId) {
+    const run = this.scanRuns.get(scanRunId);
+    run.cancelRequestedAt = new Date().toISOString();
+    if (run.state === "queued") {
+      Object.assign(run, { state: "cancelled", completedAt: run.cancelRequestedAt, stopReason: "Cancelled before it started." });
+    }
+  }
+
+  async deleteScanRun(scanRunId, record = null) {
+    const run = this.scanRuns.get(scanRunId);
     const existed = this.scanRuns.delete(scanRunId);
     if (!existed) {
       return false;
+    }
+    if (record) {
+      this.deletedRuns = this.deletedRuns ?? [];
+      this.deletedRuns.push({
+        scanTargetId: run.scanTargetId, scanRunId, mode: run.mode, startedAt: run.startedAt ?? null,
+        completedAt: run.completedAt ?? null, deletedBy: record.deletedBy, deletedAt: record.deletedAt
+      });
     }
 
     for (const [instanceId, instance] of this.findingInstances.entries()) {
@@ -298,6 +428,10 @@ export class InMemoryRepository {
         scanTarget: mapScanTarget(scanTarget)
       };
     });
+  }
+
+  async listRunResolvedFindings() {
+    return [];
   }
 
   async listFindings({ siteKey, environment, branch } = {}) {
@@ -429,9 +563,11 @@ export class InMemoryRepository {
   }
 
   async listStatusEvents(findingId) {
+    // Newest first; among events at the same instant, the later one written.
     return Array.from(this.statusEvents.values())
       .filter((event) => event.findingId === findingId)
-      .sort((left, right) => compareIsoDesc(left, right, "changedAt"))
+      .reverse()
+      .sort((left, right) => (right.changedAt ?? "").localeCompare(left.changedAt ?? ""))
       .map(clone);
   }
 }

@@ -14,6 +14,9 @@ import {
   getDefaultComplianceProfile
 } from "./compliance-profiles.js";
 import { ApiError } from "./errors.js";
+import { wcagCriterion, wcagFromRuleTags } from "../shared/wcag-criteria.js";
+import { buildComplianceReport, buildPortfolio, defaultTimeZone, renderFindingsCsv } from "./compliance-report.js";
+import { manualChecks } from "../shared/manual-checks.js";
 
 function isObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -72,6 +75,13 @@ function requiredEnum(value, allowed, fieldName) {
 
 function compareStrings(left, right) {
   return String(left ?? "").localeCompare(String(right ?? ""));
+}
+
+// Timestamps arrive as Date objects from Postgres and as ISO strings from the
+// in-memory store. Compared as text, a Date sorts by weekday name.
+function compareTimes(left, right) {
+  const toTime = (value) => (value == null ? -Infinity : new Date(value).getTime());
+  return toTime(left) - toTime(right);
 }
 
 function pathFromNormalizedUrl(normalizedUrl) {
@@ -239,7 +249,7 @@ function buildFixSurfaceCluster(record) {
 
 function normalizeScanTarget(scanTarget) {
   if (!isObject(scanTarget)) {
-    throw new ApiError(400, "bad_request", "scan_target is required");
+    throw new ApiError(400, "bad_request", "scan_target is required: send scan_target: { site_key, environment, branch, base_url }");
   }
 
   for (const fieldName of ["site_key", "environment", "branch", "base_url"]) {
@@ -264,7 +274,7 @@ function normalizeScanTarget(scanTarget) {
 
 function normalizeScanTargetIdentity(scanTarget) {
   if (!isObject(scanTarget)) {
-    throw new ApiError(400, "bad_request", "scan_target is required");
+    throw new ApiError(400, "bad_request", "scan_target is required: send scan_target: { site_key, environment, branch, base_url }");
   }
 
   for (const fieldName of ["site_key", "environment", "branch"]) {
@@ -309,6 +319,10 @@ function normalizeScanOptions(input, defaults) {
     throw new ApiError(400, "bad_request", "retries must be between 0 and 5");
   }
 
+  if (normalized.dark_mode !== undefined && typeof normalized.dark_mode !== "boolean") {
+    throw new ApiError(400, "bad_request", "dark_mode must be true or false");
+  }
+
   for (const key of ["path_allowlist", "path_denylist", "query_param_allowlist"]) {
     if (!Array.isArray(normalized[key])) {
       throw new ApiError(400, "bad_request", `${key} must be an array`);
@@ -341,7 +355,8 @@ function mapScanTarget(scanTarget) {
     site_key: scanTarget.siteKey,
     environment: scanTarget.environment,
     branch: scanTarget.branch,
-    base_url: scanTarget.baseUrl
+    base_url: scanTarget.baseUrl,
+    rescan_every_days: scanTarget.rescanEveryDays ?? null
   };
 }
 
@@ -366,8 +381,16 @@ function mapRuleMetadata(ruleMetadata) {
     rule_help: ruleMetadata.ruleHelp,
     rule_description: ruleMetadata.ruleDescription,
     rule_help_url: ruleMetadata.ruleHelpUrl,
-    rule_tags: ruleMetadata.ruleTags ?? []
+    rule_tags: ruleMetadata.ruleTags ?? [],
+    wcag: wcagFromRuleTags(ruleMetadata.ruleTags ?? [])
   };
+}
+
+// Where the attended worker's live browser (noVNC) is served, linked from
+// active runs in the dashboard. Unset when the worker runs headless.
+function liveBrowserUrlFor(state) {
+  const url = process.env.LIVE_BROWSER_URL;
+  return url && (state === "queued" || state === "running") ? url : null;
 }
 
 function mapScanRun(runRecord) {
@@ -378,6 +401,22 @@ function mapScanRun(runRecord) {
     mode: runRecord.run.mode,
     state: runRecord.run.state,
     reason: runRecord.run.reason,
+    attention: runRecord.run.attention ?? null,
+    live_browser_url: liveBrowserUrlFor(runRecord.run.state),
+    cancel_requested: Boolean(runRecord.run.cancelRequestedAt),
+    outcome: {
+      failure_reason: runRecord.run.failureReason ?? null,
+      stop_reason: runRecord.run.stopReason ?? null,
+      pages_failed: runRecord.run.pagesFailed ?? [],
+      pages_skipped_by_robots: runRecord.run.pagesSkippedByRobots ?? [],
+      pages_missing_styles: runRecord.run.pagesMissingStyles ?? [],
+      pages_lost_text: runRecord.run.pagesLostText ?? [],
+      sitemap_urls: runRecord.run.sitemapUrls ?? 0,
+      // Runs before the worker reported its limit still show it: a scan
+      // that checked as many pages as allowed probably left some.
+      page_limit_reached: /^Stopped at the \d+-page limit/.test(runRecord.run.stopReason ?? "")
+        || (runRecord.run.mode !== "page" && runRecord.run.pagesScanned >= (runRecord.run.scanOptions?.max_pages ?? Infinity))
+    },
     scan_options: runRecord.run.scanOptions,
     started_at: runRecord.run.startedAt,
     completed_at: runRecord.run.completedAt,
@@ -388,11 +427,29 @@ function mapScanRun(runRecord) {
       resolved_count: runRecord.run.resolvedCount,
       persistent_count: runRecord.run.persistentCount
     },
+    last_page_url: runRecord.run.lastPageUrl ?? null,
     scanner_context: {
       ...defaultScannerContext,
       ...runRecord.run.scannerContext
     }
   };
+}
+
+// One row per element that fails the same way on many pages: a shared
+// header or footer, say. Kept in sort order; repeat_count says how many
+// pages share it.
+function collapseRepeats(findings) {
+  const rows = new Map();
+  for (const finding of findings) {
+    const key = [finding.rule_id, finding.latest_instance.selector, finding.severity, finding.status, finding.diff_status].join("\u0000");
+    const row = rows.get(key);
+    if (row) {
+      row.repeat_count += 1;
+    } else {
+      rows.set(key, { ...finding, repeat_count: 1 });
+    }
+  }
+  return [...rows.values()];
 }
 
 function mapFinding(record, diffStatus) {
@@ -403,6 +460,7 @@ function mapFinding(record, diffStatus) {
     severity: record.finding.severity,
     status: record.finding.status,
     ignore_expires_at: record.finding.ignoreExpiresAt,
+    ignore_kind: record.finding.status === "ignored" ? (record.finding.ignoreExpiresAt ? "accepted" : "false_positive") : null,
     scan_target: record.scanTarget ? mapScanTarget(record.scanTarget) : undefined,
     latest_instance: {
       id: record.latestInstance.id,
@@ -435,8 +493,84 @@ function mapStatusEvent(event) {
     note: event.note,
     ignore_expires_at: event.ignoreExpiresAt,
     changed_by: event.changedBy,
-    changed_at: event.changedAt
+    changed_at: event.changedAt,
+    scan_run_id: event.scanRunId ?? null
   };
+}
+
+// A name someone answers for: a first and last name, or an email. There are
+// no accounts, so this is the whole check; the report says names are not
+// verified.
+export function isPersonName(value) {
+  const name = typeof value === "string" ? value.trim() : "";
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(name)) {
+    return true;
+  }
+  // Two words of at least two letters: "Jo Li" and "Pat J Kim", not "Al B".
+  const words = name.split(/\s+/).filter((word) => (word.match(/\p{L}/gu) ?? []).length >= 2);
+  return words.length >= 2;
+}
+
+function mapReportedIssue(issue) {
+  const criterion = wcagCriterion(issue.criterion);
+  return {
+    id: issue.id, page_url: issue.pageUrl, selector: issue.selector ?? null,
+    criterion: issue.criterion, criterion_name: criterion?.name ?? null, level: criterion?.level ?? null,
+    description: issue.description, reported_by: issue.reportedBy, status: issue.status,
+    note: issue.note ?? null, updated_by: issue.updatedBy ?? null,
+    created_at: issue.createdAt, updated_at: issue.updatedAt
+  };
+}
+
+function mapManualReview(review) {
+  return {
+    subject: review.subject, result: review.result, note: review.note ?? null,
+    recorded_at: review.recordedAt, recorded_by: review.recordedBy ?? null,
+    ...(review.covers ? { covered_count: review.covers.length } : {})
+  };
+}
+
+// An element axe could not decide, as a key a later scan can be compared on.
+function reviewItemKey(item) {
+  return `${item.pageUrl} ${item.selector}`;
+}
+
+// One element's own result, apart from its rule's: element:<rule> <page> <selector>.
+function elementSubject(item) {
+  return `element:${item.ruleId} ${reviewItemKey(item)}`;
+}
+
+function elementResults(reviews, ruleId) {
+  const counts = { passes: 0, fails: 0, not_applicable: 0 };
+  for (const review of reviews) {
+    if (review.subject.startsWith(`element:${ruleId} `) && counts[review.result] !== undefined) {
+      counts[review.result] += 1;
+    }
+  }
+  return counts;
+}
+
+// How many of these elements a recorded result did not cover. Null when the
+// result was recorded before results kept what they covered.
+function recheckCount(review, items) {
+  if (!review?.covers) {
+    return null;
+  }
+  const covered = new Set(review.covers);
+  return new Set(items.map(reviewItemKey).filter((key) => !covered.has(key))).size;
+}
+
+// Whether a resolved finding's fix was confirmed by a scan, or only claimed
+// by a person. events: newest first. Null unless the finding is resolved.
+export function verificationFrom(status, events) {
+  if (status !== "resolved") {
+    return null;
+  }
+  const latest = events[0];
+  if (latest?.changedBy === "scanner" && latest.newStatus === "resolved") {
+    return { state: "confirmed", confirmed_by_run_id: latest.scanRunId ?? null, confirmed_at: latest.changedAt };
+  }
+  return { state: "claimed", confirmed_by_run_id: null, confirmed_at: null };
 }
 
 function createHvtGroupId({ groupLevel, ruleId, normalizedSelector, pathPrefix }) {
@@ -455,14 +589,20 @@ function mapHvtGroup(group) {
     path_prefix: group.pathPrefix ?? null,
     highest_severity: group.highestSeverity,
     finding_count: group.findingCount,
+    finding_ids: [...group.findingIds],
+    status_counts: group.statusCounts,
+    ignored_finding_ids: group.ignoredIds,
+    resolved_finding_ids: group.resolvedIds,
     affected_pages: group.affectedPages,
+    page_urls: [...group.pageUrls],
     affected_runs: group.affectedRuns,
     sample_urls: group.sampleUrls,
     sample_selectors: group.sampleSelectors,
     representative_snippet: group.representativeSnippet ?? null,
     last_seen_at: group.lastSeenAt,
     likely_fix_surface: group.likelyFixSurface ?? null,
-    suggested_first_look: group.suggestedFirstLook ?? null
+    suggested_first_look: group.suggestedFirstLook ?? null,
+    rule_metadata: group.ruleMetadata ? mapRuleMetadata(group.ruleMetadata) : null
   };
 }
 
@@ -496,18 +636,31 @@ function buildHvtGroups({ runFindings, findingInstances, groupLevel }) {
       pathPrefix,
       highestSeverity: record.finding.severity,
       findingIds: new Set(),
+      statusCounts: {},
+      ignoredIds: [],
+      resolvedIds: [],
       pageUrls: new Set(),
       runIds: new Set(),
       sampleUrls: [],
       sampleSelectors: [],
       representativeSnippet: null,
       lastSeenAt: record.latestInstance.detectedAt,
+      ruleMetadata: record.finding.ruleMetadata ?? null,
       semanticCue,
       contrast,
       likelyFixSurface: null,
       suggestedFirstLook: null
     };
 
+    if (!existing.findingIds.has(record.finding.id)) {
+      existing.statusCounts[record.finding.status] = (existing.statusCounts[record.finding.status] ?? 0) + 1;
+      if (record.finding.status === "ignored") {
+        existing.ignoredIds.push(record.finding.id);
+      }
+      if (record.finding.status === "resolved") {
+        existing.resolvedIds.push(record.finding.id);
+      }
+    }
     existing.findingIds.add(record.finding.id);
 
     for (const instance of instances) {
@@ -553,16 +706,22 @@ function buildHvtGroups({ runFindings, findingInstances, groupLevel }) {
         contrast: group.contrast
       })
     }))
+    // What Title II requires first, then the fix that clears the most
+    // findings; severity breaks ties.
     .sort((left, right) => {
+      const required = (group) => (group.ruleMetadata && !wcagFromRuleTags(group.ruleMetadata.ruleTags ?? [])?.title_ii_required ? 1 : 0);
+      if (required(left) !== required(right)) {
+        return required(left) - required(right);
+      }
+      if (right.findingCount !== left.findingCount) {
+        return right.findingCount - left.findingCount;
+      }
       const severityCompare = findingSeverityRank[left.highestSeverity] - findingSeverityRank[right.highestSeverity];
       if (severityCompare !== 0) {
         return severityCompare;
       }
       if (right.affectedPages !== left.affectedPages) {
         return right.affectedPages - left.affectedPages;
-      }
-      if (right.findingCount !== left.findingCount) {
-        return right.findingCount - left.findingCount;
       }
       return compareStrings(left.groupId, right.groupId);
     });
@@ -574,11 +733,11 @@ function compareRuns(left, right, sortBy, sortOrder) {
 
   switch (sortBy) {
     case "completed_at":
-      compare = compareStrings(left.run.completedAt, right.run.completedAt);
+      compare = compareTimes(left.run.completedAt, right.run.completedAt);
       break;
     case "started_at":
     default:
-      compare = compareStrings(left.run.startedAt, right.run.startedAt);
+      compare = compareTimes(left.run.startedAt, right.run.startedAt);
       break;
   }
 
@@ -611,19 +770,17 @@ function compareFindings(left, right, sortBy, sortOrder) {
       break;
     case "started_at":
     case "completed_at":
-      compare = compareStrings(left.latest_instance.detected_at, right.latest_instance.detected_at);
+      compare = compareTimes(left.latest_instance.detected_at, right.latest_instance.detected_at);
       break;
     case "severity":
     default:
-      compare = findingSeverityRank[left.severity] - findingSeverityRank[right.severity];
+      // Descending severity means most severe first; the rank counts up from critical.
+      compare = findingSeverityRank[right.severity] - findingSeverityRank[left.severity];
       break;
   }
 
-  if (compare === 0) {
-    compare = compareStrings(left.id, right.id);
-  }
-
-  return compare * direction;
+  // Ties keep one stable order whichever way the list is sorted.
+  return compare * direction || compareStrings(left.id, right.id);
 }
 
 function ensureFindingMatchesFilters(finding, query) {
@@ -649,7 +806,8 @@ function ensureFindingMatchesFilters(finding, query) {
 }
 
 export class BackendService {
-  constructor({ repository, scanOptionsDefaults, scannerContext, now = () => new Date() }) {
+  constructor({ repository, scanOptionsDefaults, scannerContext, now = () => new Date(), timeZone = defaultTimeZone() }) {
+    this.timeZone = timeZone;
     this.repository = repository;
     this.scanOptionsDefaults = scanOptionsDefaults;
     this.scannerContext = {
@@ -701,20 +859,253 @@ export class BackendService {
     };
   }
 
+  async setManualReview(body) {
+    if (!isObject(body)) {
+      throw new ApiError(400, "bad_request", "request body must be a JSON object");
+    }
+    const identity = normalizeScanTargetIdentity(body);
+    if (typeof body.subject !== "string" || !/^(check|document|undecided|element):.+/.test(body.subject)) {
+      throw new ApiError(400, "bad_request", "subject must be check:<id>, document:<url>, undecided:<rule> or element:<rule> <page url> <selector>");
+    }
+    if (body.result !== null && !["passes", "fails", "not_applicable"].includes(body.result)) {
+      throw new ApiError(400, "bad_request", "result must be passes, fails, not_applicable, or null to clear it");
+    }
+    if (body.result !== null && !isPersonName(body.recorded_by)) {
+      throw new ApiError(400, "bad_request", "a manual result needs recorded_by: the name of who checked, as a first and last name or an email");
+    }
+    const target = await this.findScanTargetRecord(identity);
+    if (body.result === null) {
+      await this.repository.deleteManualReview(target.id, body.subject);
+      return { manual_review: null };
+    }
+    const hasNote = typeof body.note === "string" && body.note.trim() !== "";
+    if (body.result === "fails" && !hasNote) {
+      throw new ApiError(400, "bad_request", "a failing result needs a note saying what fails");
+    }
+    const undecidedRule = body.subject.startsWith("undecided:") ? body.subject.slice("undecided:".length) : null;
+    if (undecidedRule && body.result === "passes" && !hasNote) {
+      throw new ApiError(400, "bad_request", "a passing result for what axe could not decide needs a note saying what was checked");
+    }
+    const review = {
+      subject: body.subject,
+      result: body.result,
+      note: typeof body.note === "string" && body.note.trim() !== "" ? body.note.trim() : null,
+      recordedAt: this.now().toISOString(),
+      recordedBy: typeof body.recorded_by === "string" && body.recorded_by.trim() !== "" ? body.recorded_by.trim().slice(0, 120) : null,
+      covers: undecidedRule ? await this.undecidedCovers(target, undecidedRule, body.scan_run_id) : null
+    };
+    await this.repository.setManualReview(target.id, review);
+    return { manual_review: mapManualReview(review) };
+  }
+
+  // A problem an agent or a person found that the scanner did not. It stays
+  // open, and listed with the review items, until someone marks it fixed.
+  async reportIssue(body) {
+    if (!isObject(body)) {
+      throw new ApiError(400, "bad_request", "request body must be a JSON object");
+    }
+    const identity = normalizeScanTargetIdentity(body);
+    const text = (value) => (typeof value === "string" && value.trim() !== "" ? value.trim() : null);
+    const pageUrl = text(body.page_url);
+    if (!pageUrl || !/^https?:\/\//.test(pageUrl)) {
+      throw new ApiError(400, "bad_request", "page_url must be the http(s) address of the page");
+    }
+    const criterion = wcagCriterion(text(body.criterion) ?? "");
+    if (!criterion) {
+      throw new ApiError(400, "bad_request", "criterion must be a WCAG success criterion number, like 2.1.1");
+    }
+    const description = text(body.description);
+    if (!description || description.length < 10) {
+      throw new ApiError(400, "bad_request", "description must say what is wrong, in at least 10 characters");
+    }
+    const reportedBy = text(body.reported_by);
+    if (!reportedBy) {
+      throw new ApiError(400, "bad_request", "reported_by must name who found it: a person, or the agent");
+    }
+    const target = await this.findScanTargetRecord(identity);
+    const issue = await this.repository.createReportedIssue(target.id, {
+      pageUrl, selector: text(body.selector), criterion: criterion.id, description: description.slice(0, 2000),
+      reportedBy: reportedBy.slice(0, 120), createdAt: this.now().toISOString()
+    });
+    return { reported_issue: mapReportedIssue(issue) };
+  }
+
+  // Issues belong on the site's latest run and on runs that ended after they
+  // were reported: an older scan predates them and cannot vouch for them.
+  async reportedIssuesForRun(run) {
+    const issues = await this.repository.listReportedIssues(run.scanTarget.id);
+    if (issues.length === 0) {
+      return [];
+    }
+    const { site_key: siteKey, environment, branch } = { site_key: run.scanTarget.siteKey, environment: run.scanTarget.environment, branch: run.scanTarget.branch };
+    const runs = await this.listAllScanRuns({ site_key: siteKey, environment, branch });
+    const ended = (item) => item.completed_at ?? item.started_at ?? item.created_at ?? null;
+    const latest = runs.filter((item) => item.state === "completed").sort((a, b) => String(ended(b)).localeCompare(String(ended(a))))[0];
+    const runEnd = run.run.completedAt ?? null;
+    return issues
+      .filter((issue) => latest?.id === run.run.id || runEnd == null || runEnd >= issue.createdAt)
+      .map(mapReportedIssue);
+  }
+
+  async updateReportedIssue(body) {
+    if (!isObject(body) || !isUuid(body.id)) {
+      throw new ApiError(400, "bad_request", "id must be the UUID of a reported issue");
+    }
+    if (!["open", "fixed", "not_an_issue"].includes(body.status)) {
+      throw new ApiError(400, "bad_request", "status must be open, fixed or not_an_issue");
+    }
+    const updatedBy = typeof body.updated_by === "string" && body.updated_by.trim() !== "" ? body.updated_by.trim().slice(0, 120) : null;
+    if (!updatedBy) {
+      throw new ApiError(400, "bad_request", "updated_by must name who changed it");
+    }
+    const note = typeof body.note === "string" && body.note.trim() !== "" ? body.note.trim().slice(0, 2000) : null;
+    if (body.status === "not_an_issue" && !note) {
+      throw new ApiError(400, "bad_request", "not_an_issue needs a note saying why");
+    }
+    const issue = await this.repository.updateReportedIssue(body.id, {
+      status: body.status, note, updatedBy, updatedAt: this.now().toISOString()
+    });
+    if (!issue) {
+      throw new ApiError(404, "not_found", "no reported issue has that id");
+    }
+    return { reported_issue: mapReportedIssue(issue) };
+  }
+
+  // The elements a result for an undecided rule covers: those the person was
+  // looking at (scan_run_id), or else those the site's latest full scan lists.
+  async undecidedCovers(target, ruleId, scanRunId) {
+    let runId = null;
+    if (isUuid(scanRunId)) {
+      const run = await this.repository.getScanRun(scanRunId);
+      if (run?.scanTarget.id === target.id) {
+        runId = scanRunId;
+      }
+    }
+    runId ??= (await this.latestFullScanId(target)) ?? null;
+    if (!runId) {
+      return [];
+    }
+    const items = (await this.repository.listRunReviewItems(runId)).filter((item) => item.ruleId === ruleId);
+    return [...new Set(items.map(reviewItemKey))];
+  }
+
+  async latestFullScanId(target) {
+    const runs = await this.listAllScanRuns({ site_key: target.siteKey, environment: target.environment, branch: target.branch });
+    return runs
+      .filter((run) => run.mode === "full" && run.state === "completed")
+      .sort((left, right) => String(right.completed_at).localeCompare(String(left.completed_at)))[0]?.id;
+  }
+
+  // Names people have recorded on this server, offered back so one person
+  // is spelled one way.
+  async listPeople() {
+    const names = await this.repository.listRecordedNames();
+    return { names: [...new Set(names.map((name) => name.trim()).filter(isPersonName))].sort((a, b) => a.localeCompare(b)) };
+  }
+
+  async findScanTargetRecord({ site_key: siteKey, environment, branch }) {
+    const [target] = await this.repository.listScanTargets({ siteKey, environment, branch });
+    if (!target) {
+      throw new ApiError(404, "not_found", "scan target not found");
+    }
+    return target;
+  }
+
+  async manualReviewMap(scanTargetId) {
+    const reviews = await this.repository.listManualReviews(scanTargetId);
+    return Object.fromEntries(reviews.map((review) => [review.subject, mapManualReview(review)]));
+  }
+
+  async setRescanSchedule(body) {
+    if (!isObject(body)) {
+      throw new ApiError(400, "bad_request", "request body must be a JSON object");
+    }
+    const identity = normalizeScanTargetIdentity(body);
+    const days = body.rescan_every_days ?? null;
+    if (days !== null && (!Number.isInteger(days) || days < 1 || days > 365)) {
+      throw new ApiError(400, "bad_request", "rescan_every_days must be a whole number of days from 1 to 365, or null for no schedule");
+    }
+    const target = await this.repository.setRescanSchedule(identity, days);
+    if (!target) {
+      throw new ApiError(404, "not_found", "scan target not found");
+    }
+    return { scan_target: mapScanTarget(target) };
+  }
+
+  // Queue a full rescan for each scheduled site whose last full scan started
+  // longer ago than its schedule, unless one is already queued or running.
+  // Each repeats the last full scan's rule set and options.
+  async queueDueRescans() {
+    const targets = (await this.listAllScanTargets({})).filter((target) => target.rescan_every_days);
+    const queued = [];
+    for (const target of targets) {
+      const identity = { site_key: target.site_key, environment: target.environment, branch: target.branch };
+      const fullRuns = (await this.listAllScanRuns(identity)).filter((run) => run.mode === "full");
+      if (fullRuns.some((run) => run.state === "queued" || run.state === "running")) {
+        continue;
+      }
+      const last = fullRuns.sort((left, right) => new Date(right.started_at ?? 0) - new Date(left.started_at ?? 0))[0];
+      const dueAt = last?.started_at ? new Date(last.started_at).getTime() + target.rescan_every_days * 86400000 : 0;
+      if (this.now().getTime() < dueAt) {
+        continue;
+      }
+      const every = target.rescan_every_days === 1 ? "every day" : `every ${target.rescan_every_days} days`;
+      const { run } = await this.createScanRun({
+        scan_target: target,
+        reason: `Scheduled rescan, ${every}`,
+        compliance_profile_id: last?.compliance_profile?.id,
+        scan_options: last?.scan_options
+      }, "full");
+      queued.push(run);
+    }
+    return queued;
+  }
+
+  // Adding a site again under another name would start its history over,
+  // with every finding "new". Name the site that already has the address.
+  async refuseSecondTargetForSite(scanTarget) {
+    const targets = await this.repository.listScanTargets({});
+    const same = (target) => target.siteKey === scanTarget.site_key && target.environment === scanTarget.environment && target.branch === scanTarget.branch;
+    if (targets.some(same)) {
+      return;
+    }
+    const address = (value) => value.trim().toLowerCase().replace(/\/+$/, "");
+    const existing = targets.find((target) => address(target.baseUrl) === address(scanTarget.base_url));
+    if (existing) {
+      const name = `${existing.siteKey} / ${existing.environment} / ${existing.branch}`;
+      throw new ApiError(409, "same_site", `${name} already scans ${existing.baseUrl}. Scan that site, or send new_target: true to start a separate history.`, {
+        existing: { site_key: existing.siteKey, environment: existing.environment, branch: existing.branch, base_url: existing.baseUrl }
+      });
+    }
+  }
+
   async createScanRun(body, mode) {
     if (!isObject(body)) {
       throw new ApiError(400, "bad_request", "request body must be a JSON object");
     }
 
+    // A page rescan names one page (page_url) or several (page_urls), all on
+    // the target's site.
+    let pageUrls = [];
     if (mode === "page") {
-      if (typeof body.page_url !== "string" || body.page_url.length === 0) {
-        throw new ApiError(400, "bad_request", "page_url is required");
+      pageUrls = Array.isArray(body.page_urls) ? body.page_urls : typeof body.page_url === "string" && body.page_url ? [body.page_url] : [];
+      if (pageUrls.length === 0) {
+        throw new ApiError(400, "bad_request", "page_url or page_urls is required");
       }
-      try {
-        new URL(body.page_url);
-      } catch {
-        throw new ApiError(400, "bad_request", "page_url must be a valid URI");
+      if (pageUrls.length > 100) {
+        throw new ApiError(400, "bad_request", "page_urls takes at most 100 pages");
       }
+      const baseUrl = typeof body.scan_target?.base_url === "string" ? URL.parse(body.scan_target.base_url) : null;
+      for (const value of pageUrls) {
+        const pageUrl = typeof value === "string" ? URL.parse(value) : null;
+        if (!pageUrl) {
+          throw new ApiError(400, "bad_request", "page_url must be a valid URI");
+        }
+        if (baseUrl && pageUrl.hostname.toLowerCase() !== baseUrl.hostname.toLowerCase()) {
+          throw new ApiError(400, "bad_request", `page_url must be on ${baseUrl.hostname}, the target's site`);
+        }
+      }
+      pageUrls = [...new Set(pageUrls)];
     }
 
     if (mode === "path" && (typeof body.path_prefix !== "string" || body.path_prefix.length === 0)) {
@@ -725,7 +1116,14 @@ export class BackendService {
     if (!complianceProfile) {
       throw new ApiError(400, "bad_request", "compliance_profile_id is invalid");
     }
-    const scanTarget = normalizeScanTarget(body.scan_target);
+    // The site's fields may come at the top level, as the MCP tools take them.
+    const targetFields = body.scan_target ?? (typeof body.site_key === "string"
+      ? { site_key: body.site_key, environment: body.environment, branch: body.branch, base_url: body.base_url }
+      : undefined);
+    const scanTarget = normalizeScanTarget(targetFields);
+    if (mode === "full" && body.new_target !== true) {
+      await this.refuseSecondTargetForSite(scanTarget);
+    }
 
     const result = await this.repository.createScanRun({
       scanTarget,
@@ -735,8 +1133,8 @@ export class BackendService {
       complianceProfile,
       scannerContext: this.scannerContext,
       jobScope: {
-        seedUrls: Array.isArray(body.seed_urls) ? body.seed_urls : mode === "page" ? [body.page_url] : [],
-        pageUrl: body.page_url ?? null,
+        seedUrls: mode === "page" ? pageUrls : Array.isArray(body.seed_urls) ? body.seed_urls : [],
+        pageUrl: mode === "page" ? pageUrls[0] : null,
         pathPrefix: body.path_prefix ?? null
       }
     });
@@ -787,7 +1185,228 @@ export class BackendService {
     };
   }
 
-  async deleteScanRun(scanRunId) {
+  // A queued scan is cancelled at once. A running scan records the request
+  // and the worker stops it before its next page.
+  async listRunDocuments(scanRunId) {
+    if (!isUuid(scanRunId)) {
+      throw new ApiError(400, "bad_request", "scanRunId must be a UUID");
+    }
+    const [run, documents] = await Promise.all([this.repository.getScanRun(scanRunId), this.repository.listRunDocuments(scanRunId)]);
+    return {
+      collected: Boolean(run?.run.detailsCollected),
+      items: documents.map((document) => ({ url: document.url, type: document.type, linked_from: document.linkedFrom }))
+    };
+  }
+
+  // The pages a run checked. listed is false for runs from before runs kept
+  // their pages.
+  async listRunPages(scanRunId) {
+    if (!isUuid(scanRunId)) {
+      throw new ApiError(400, "bad_request", "scanRunId must be a UUID");
+    }
+    const urls = await this.repository.listRunPages(scanRunId);
+    return { listed: urls.length > 0, urls };
+  }
+
+  // Results axe could not decide, grouped by rule: how many elements on how
+  // many pages, what the rule checks, and a few examples to look at.
+  async listRunReviewItems(scanRunId) {
+    if (!isUuid(scanRunId)) {
+      throw new ApiError(400, "bad_request", "scanRunId must be a UUID");
+    }
+    const [run, items] = await Promise.all([this.repository.getScanRun(scanRunId), this.repository.listRunReviewItems(scanRunId)]);
+    const reviews = run ? await this.repository.listManualReviews(run.scanTarget.id) : [];
+    const groups = new Map();
+    for (const item of items) {
+      if (!groups.has(item.ruleId)) {
+        groups.set(item.ruleId, {
+          rule_id: item.ruleId,
+          kind: item.kind ?? "undecided",
+          rule_help: item.ruleHelp,
+          impact: item.impact,
+          wcag: wcagFromRuleTags(item.ruleTags),
+          count: 0,
+          pages: new Set(),
+          examples: [],
+          elements: []
+        });
+      }
+      const group = groups.get(item.ruleId);
+      group.count += 1;
+      group.pages.add(item.pageUrl);
+      const element = { page_url: item.pageUrl, selector: item.selector, snippet: item.snippet, message: item.message };
+      if (group.examples.length < 5) {
+        group.examples.push(element);
+      }
+      group.elements.push({ ...element, subject: elementSubject(item) });
+    }
+    return {
+      collected: Boolean(run?.run.detailsCollected),
+      recorded: run ? await this.manualReviewMap(run.scanTarget.id) : {},
+      items: [...groups.values()]
+        .map(({ pages, ...group }) => ({
+          ...group,
+          page_count: pages.size,
+          recheck_count: recheckCount(
+            reviews.find((review) => review.subject === `undecided:${group.rule_id}`),
+            items.filter((item) => item.ruleId === group.rule_id)
+          )
+        }))
+        .sort((left, right) => right.count - left.count || left.rule_id.localeCompare(right.rule_id)),
+      manual_checks: manualChecks,
+      reported_issues: run ? await this.reportedIssuesForRun(run) : []
+    };
+  }
+
+  async portfolio() {
+    const targets = await this.listAllScanTargets({});
+    const [findings, runs] = await Promise.all([this.listAllFindings({}), this.listAllScanRuns({})]);
+    const sameTarget = (target) => (item) => item.scan_target?.site_key === target.site_key
+      && item.scan_target?.environment === target.environment
+      && item.scan_target?.branch === target.branch;
+    return buildPortfolio({
+      now: this.now(),
+      timeZone: this.timeZone,
+      sites: targets.map((target) => ({
+        scanTarget: target,
+        findings: findings.filter(sameTarget(target)),
+        runs: runs.filter(sameTarget(target))
+      }))
+    });
+  }
+
+  async complianceReport(query) {
+    return (await this.complianceData(query)).report;
+  }
+
+  // One row per finding, with whether a scan confirmed each fix.
+  async complianceFindingsCsv(query) {
+    const { findings, verification, statusChanges, waiverNotes } = await this.complianceData(query);
+    return renderFindingsCsv(findings, verification, { siteKey: query.site_key, timeZone: this.timeZone, statusChanges, reasons: waiverNotes });
+  }
+
+  async complianceData(query) {
+    const { scan_target: scanTarget } = await this.getScanTarget(query);
+    const identity = { site_key: scanTarget.site_key, environment: scanTarget.environment, branch: scanTarget.branch };
+    const [findings, runs] = await Promise.all([this.listAllFindings(identity), this.listAllScanRuns(identity)]);
+    const waiverNotes = new Map();
+    const waiverDeciders = new Map();
+    const waiverDates = new Map();
+    const verification = new Map();
+    // Who moved each finding into its status, and when.
+    const statusChanges = new Map();
+    for (const finding of findings.filter((item) => item.status !== "open")) {
+      const events = await this.repository.listStatusEvents(finding.id);
+      const change = events.find((event) => event.newStatus === finding.status);
+      statusChanges.set(finding.id, { by: change?.changedBy ?? null, at: change?.changedAt ?? null });
+      if (finding.status === "in_progress") {
+        continue;
+      }
+      if (finding.status === "ignored") {
+        // Newest first: the latest decision to ignore carries the reason.
+        const decision = events.find((event) => event.newStatus === "ignored");
+        waiverNotes.set(finding.id, decision?.note ?? null);
+        waiverDeciders.set(finding.id, decision?.changedBy ?? null);
+        waiverDates.set(finding.id, decision?.changedAt ?? null);
+      } else {
+        verification.set(finding.id, verificationFrom(finding.status, events).state);
+      }
+    }
+    const report = buildComplianceReport({ scanTarget, findings, runs, waiverNotes, waiverDeciders, waiverDates, verification, now: this.now(), timeZone: this.timeZone });
+    // A fix a person claimed, which no scan has confirmed yet.
+    report.claimed_fixed = findings
+      .filter((finding) => finding.status === "resolved" && verification.get(finding.id) !== "confirmed")
+      .map((finding) => ({
+        finding_id: finding.id,
+        criteria: (finding.rule_metadata?.wcag?.criteria ?? []).map((criterion) => `${criterion.id} ${criterion.name}`),
+        rule_id: finding.rule_id,
+        page_url: finding.latest_instance?.page_url ?? null,
+        marked_by: statusChanges.get(finding.id)?.by ?? null,
+        marked_at: statusChanges.get(finding.id)?.at ?? null
+      }));
+
+    const documents = report.latest_full_scan ? await this.listRunDocuments(report.latest_full_scan.id) : { collected: false, items: [] };
+    report.documents_collected = documents.collected;
+    report.deleted_runs = (await this.repository.listDeletedRuns((await this.findScanTargetRecord(identity)).id)).map((item) => ({
+      scan_run_id: item.scanRunId, mode: item.mode, started_at: item.startedAt, completed_at: item.completedAt,
+      deleted_by: item.deletedBy, deleted_at: item.deletedAt
+    }));
+    report.pages_checked = report.latest_full_scan ? await this.listRunPages(report.latest_full_scan.id) : { listed: false, urls: [] };
+    report.documents = documents.items;
+    const recorded = await this.manualReviewMap((await this.findScanTargetRecord(identity)).id);
+    report.manual_checks = manualChecks.map((check) => ({
+      ...check,
+      result: recorded[`check:${check.id}`]?.result ?? null,
+      note: recorded[`check:${check.id}`]?.note ?? null,
+      recorded_at: recorded[`check:${check.id}`]?.recorded_at ?? null,
+      recorded_by: recorded[`check:${check.id}`]?.recorded_by ?? null
+    }));
+    const target = await this.findScanTargetRecord(identity);
+    const latestAll = report.latest_full_scan ? await this.repository.listRunReviewItems(report.latest_full_scan.id) : [];
+    const latestItems = latestAll.filter((item) => (item.kind ?? "undecided") === "undecided");
+    // Hints, not failures: counted so the reader knows they exist.
+    report.hints = Object.fromEntries(["advisory", "keyboard"].map((kind) => {
+      const items = latestAll.filter((item) => item.kind === kind);
+      return [kind, { element_count: items.length, page_count: new Set(items.map((item) => item.pageUrl)).size }];
+    }));
+    report.reported_issues = (await this.repository.listReportedIssues(target.id)).map(mapReportedIssue);
+    // Every rule the latest full scan could not decide, with or without a
+    // result, then results for rules that scan no longer lists.
+    const allReviews = await this.repository.listManualReviews(target.id);
+    const undecidedReviews = allReviews.filter((review) => review.subject.startsWith("undecided:"));
+    const elementReviews = allReviews.filter((review) => review.subject.startsWith("element:"));
+    const ruleIds = [...new Set([
+      ...latestItems.map((item) => item.ruleId),
+      ...undecidedReviews.map((review) => review.subject.slice("undecided:".length))
+    ])];
+    report.undecided_reviews = ruleIds.map((ruleId) => {
+      const review = undecidedReviews.find((item) => item.subject === `undecided:${ruleId}`) ?? null;
+      const ruleItems = latestItems.filter((item) => item.ruleId === ruleId);
+      const criteria = wcagFromRuleTags(ruleItems[0]?.ruleTags ?? []).criteria ?? [];
+      return {
+        rule_id: ruleId,
+        criteria: criteria.map((criterion) => `${criterion.id} ${criterion.name ?? ""}`.trim()).join(", ") || ruleId,
+        element_count: new Set(ruleItems.map(reviewItemKey)).size,
+        page_count: new Set(ruleItems.map((item) => item.pageUrl)).size,
+        result: review?.result ?? null, note: review?.note ?? null,
+        recorded_at: review?.recordedAt ?? null, recorded_by: review?.recordedBy ?? null,
+        covered_count: review?.covers ? review.covers.length : null,
+        recheck_count: review ? recheckCount(review, ruleItems) : null,
+        element_results: elementResults(elementReviews, ruleId)
+      };
+    });
+    // Elements a person found failing one by one: rule, page, selector.
+    report.failing_elements = elementReviews
+      .filter((review) => review.result === "fails")
+      .map((review) => {
+        const [ruleId, pageUrl, ...selector] = review.subject.slice("element:".length).split(" ");
+        return { rule_id: ruleId, page_url: pageUrl, selector: selector.join(" "), note: review.note, recorded_at: review.recordedAt, recorded_by: review.recordedBy };
+      });
+    report.documents = report.documents.map((document) => ({
+      ...document,
+      result: recorded[`document:${document.url}`]?.result ?? null
+    }));
+    return { report, findings, verification, statusChanges, waiverNotes };
+  }
+
+  async cancelScanRun(scanRunId) {
+    if (!isUuid(scanRunId)) {
+      throw new ApiError(400, "bad_request", "scanRunId must be a UUID");
+    }
+    const run = await this.repository.getScanRun(scanRunId);
+    if (!run) {
+      throw new ApiError(404, "not_found", "scan run not found");
+    }
+    if (run.run.state !== "queued" && run.run.state !== "running") {
+      throw new ApiError(409, "conflict", `a ${run.run.state} scan run cannot be cancelled`);
+    }
+    await this.repository.cancelScanRun(scanRunId);
+    return { run: mapScanRun(await this.repository.getScanRun(scanRunId)) };
+  }
+
+  // Deleting removes evidence: it needs a name, it is logged for the report,
+  // and the latest full scan, which the report rests on, cannot be deleted.
+  async deleteScanRun(scanRunId, deletedBy) {
     if (!isUuid(scanRunId)) {
       throw new ApiError(400, "bad_request", "scanRunId must be a UUID");
     }
@@ -800,8 +1419,14 @@ export class BackendService {
     if (run.run.state === "queued" || run.run.state === "running") {
       throw new ApiError(409, "conflict", "active scan runs cannot be deleted");
     }
+    if (!isPersonName(deletedBy)) {
+      throw new ApiError(400, "bad_request", "deleting a run needs deleted_by: the name of who is deleting it, as a first and last name or an email");
+    }
+    if ((await this.latestFullScanId(run.scanTarget)) === scanRunId) {
+      throw new ApiError(409, "conflict", "this is the site's latest full scan, which the compliance report rests on; run a new full scan before deleting it");
+    }
 
-    await this.repository.deleteScanRun(scanRunId);
+    await this.repository.deleteScanRun(scanRunId, { deletedBy: deletedBy.trim().slice(0, 120), deletedAt: this.now().toISOString() });
   }
 
   async getScanTarget(scanTarget) {
@@ -824,7 +1449,9 @@ export class BackendService {
   async listRunFindings(scanRunId, query) {
     const page = parsePositiveInteger(query.page, 1, null, "page");
     const pageSize = parsePositiveInteger(query.page_size, 50, 200, "page_size");
-    const items = await this.listAllRunFindings(scanRunId, query);
+    const repeats = optionalEnum(query.repeats, ["collapse", "all"], "repeats") ?? "all";
+    const all = await this.listAllRunFindings(scanRunId, query);
+    const items = repeats === "collapse" ? collapseRepeats(all) : all;
     const paged = paginate(items, page, pageSize);
 
     return {
@@ -892,6 +1519,21 @@ export class BackendService {
     const diffStatus = optionalEnum(query.diff_status, findingDiffStatuses, "diff_status");
 
     const currentFindings = await this.repository.listRunFindings(scanRunId);
+    const resolvedFindings = await this.repository.listRunResolvedFindings(scanRunId);
+    const storedDiff = resolvedFindings.length > 0
+      || currentFindings.some((record) => record.latestInstance.diffStatus != null);
+    if (storedDiff) {
+      // The worker recorded what this run found new, persistent and resolved.
+      return [
+        ...currentFindings.map((record) => mapFinding(record, record.latestInstance.diffStatus ?? "persistent")),
+        ...resolvedFindings.map((record) => mapFinding(record, "resolved"))
+      ]
+        .filter((mapped) => (!diffStatus || mapped.diff_status === diffStatus) && ensureFindingMatchesFilters(mapped, query))
+        .sort((left, right) => compareFindings(left, right, sortBy, sortOrder));
+    }
+
+    // Runs recorded before the worker stored its diff: compare with the
+    // previous completed run.
     const previousRun = await this.repository.getPreviousCompletedRun(run.run);
     let previousFindings = previousRun
       ? await this.repository.listRunFindings(previousRun.run.id)
@@ -977,6 +1619,49 @@ export class BackendService {
     return mapped;
   }
 
+  // Before-and-after pictures of a finding's problem, oldest first.
+  async getFindingEvidence(findingId) {
+    const finding = await this.repository.getFinding(findingId);
+    if (!finding) {
+      throw new ApiError(404, "not_found", "finding not found");
+    }
+    const rows = await this.repository.listFindingEvidence?.(findingId) ?? [];
+    return rows.map((row) => ({
+      id: row.id,
+      scan_run_id: row.scan_run_id,
+      state: row.state,
+      page_url: row.page_url,
+      selector: row.selector,
+      has_image: row.has_image,
+      width: row.width,
+      height: row.height,
+      image_url: row.has_image ? `/evidence/${row.id}.jpg` : null
+    }));
+  }
+
+  // Problems a run no longer found, each with its picture from before and
+  // the run's own picture of the same place, for a reviewer to compare.
+  async listRunEvidencePairs(scanRunId) {
+    if (!isUuid(scanRunId)) {
+      throw new ApiError(400, "bad_request", "scanRunId must be a UUID");
+    }
+    const rows = await this.repository.listRunEvidencePairs?.(scanRunId) ?? [];
+    const image = (id, has) => (id && has ? `/evidence/${id}.jpg` : null);
+    return rows.map((row) => ({
+      finding_id: row.finding_id,
+      rule_id: row.rule_id,
+      page_url: row.page_url,
+      selector: row.selector,
+      cause_key: row.cause_key,
+      before: row.before_id ? { id: row.before_id, scan_run_id: row.before_run_id, state: "present", image_url: image(row.before_id, row.before_has_image) } : null,
+      after: { id: row.after_id, state: row.after_state, image_url: image(row.after_id, row.after_has_image) }
+    }));
+  }
+
+  async getEvidenceImage(evidenceId) {
+    return (await this.repository.getEvidenceImage?.(evidenceId)) ?? null;
+  }
+
   async getFinding(findingId) {
     if (!isUuid(findingId)) {
       throw new ApiError(400, "bad_request", "findingId must be a UUID");
@@ -990,9 +1675,11 @@ export class BackendService {
     }
 
     const statusEvents = await this.repository.listStatusEvents(findingId);
+    const mapped = mapFinding(finding);
+    mapped.verification = verificationFrom(mapped.status, statusEvents);
 
     return {
-      finding: mapFinding(finding),
+      finding: mapped,
       status_history: statusEvents.map(mapStatusEvent)
     };
   }
@@ -1013,6 +1700,11 @@ export class BackendService {
     }
 
     const status = requiredEnum(body.status, findingStatuses, "status");
+    // Every change is a claim someone answers for: any one can undo another's.
+    if (!isPersonName(options.changedBy)) {
+      throw new ApiError(400, "bad_request",
+        `marking a finding ${status.replaceAll("_", " ")} needs changed_by: the name of who decided, as a first and last name or an email`);
+    }
     const note = body.note ?? null;
     if (note !== null && (typeof note !== "string" || note.length > 4000)) {
       throw new ApiError(400, "bad_request", "note must be a string up to 4000 characters");
@@ -1023,10 +1715,18 @@ export class BackendService {
       if (!note || note.trim() === "") {
         throw new ApiError(400, "bad_request", "ignored status requires note");
       }
-      if (!ignoreExpiresAt) {
-        throw new ApiError(400, "bad_request", "ignored status requires ignore_expires_at");
+      if (note.trim().length < 15) {
+        throw new ApiError(400, "bad_request", "an ignore reason needs at least 15 characters: the report prints it as the reason for the decision");
       }
-      if (ignoreExpiresAt <= this.now().toISOString()) {
+      // A false positive is permanent: the tool is wrong. Anything else is
+      // accepted for now, until a date.
+      if (body.false_positive === true) {
+        if (ignoreExpiresAt) {
+          throw new ApiError(400, "bad_request", "a false positive has no ignore_expires_at");
+        }
+      } else if (!ignoreExpiresAt) {
+        throw new ApiError(400, "bad_request", "ignored status requires ignore_expires_at, or false_positive: true");
+      } else if (ignoreExpiresAt <= this.now().toISOString()) {
         throw new ApiError(400, "bad_request", "ignore_expires_at must be in the future");
       }
     }

@@ -1,7 +1,7 @@
 {
   "name": "wcag-guide",
   "private": false,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Self-hosted WCAG 2.1 compliance scanning, remediation tracking, and AI agent integration via MCP",
   "type": "module",
   "license": "MIT",
@@ -38,6 +38,8 @@
     "demo:mcp-workflow": "node scripts/mcp/demo-agent-workflow.mjs",
     "test:e2e": "node scripts/e2e/dashboard-remediation.mjs",
     "test": "node --test --test-concurrency=1",
+    "test:db": "TEST_DATABASE_URL=${TEST_DATABASE_URL:-postgres://wcag_guide:wcag_guide@127.0.0.1:5432/wcag_guide_test} node --test --test-concurrency=1",
+    "test:e2e:ui": "node --test scripts/e2e/*.e2e.mjs",
     "migrate": "./scripts/db/migrate.sh",
     "dev:up": "./scripts/dev/up.sh",
     "dev:down": "./scripts/dev/down.sh",
@@ -45,11 +47,11 @@
     "screenshots": "node scripts/screenshots/capture.mjs"
   },
   "dependencies": {
-    "@axe-core/playwright": "4.11.0",
-    "@modelcontextprotocol/sdk": "^1.27.1",
-    "pg": "8.13.1",
-    "playwright": "1.54.2",
-    "zod": "^4.3.6"
+    "@axe-core/playwright": "4.14.1",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "pg": "8.23.1",
+    "playwright": "1.66.0",
+    "zod": "^4.6.7"
   },
   "engines": {
     "node": ">=22"

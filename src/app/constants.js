@@ -17,10 +17,11 @@ export const findingSeverityRank = Object.freeze({
 });
 
 export const defaultScannerContext = Object.freeze({
-  engine: "local-demo-a11y",
-  engine_version: "0.1.0",
-  browser: "static-http",
-  browser_version: "1.0.0",
+  engine: "axe-core",
+  engine_version: "4.14.1",
+  browser: "chromium",
+  // The worker fills in the real browser version once its browser has run.
+  browser_version: "pending",
   viewport: "1440x900",
   user_agent: "wcag-guide/0.1.0",
   fingerprint_version: "fp-v1",

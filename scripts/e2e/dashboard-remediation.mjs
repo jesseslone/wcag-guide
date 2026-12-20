@@ -56,6 +56,7 @@ async function main() {
       return select && select.options.length > 1;
     });
 
+    await page.locator("#new-scan-form details.advanced > summary").click();
     const profileSelect = page.locator('#new-scan-form select[name="compliance_profile_id"]');
     await profileSelect.selectOption(selectedProfileId);
 

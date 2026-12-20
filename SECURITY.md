@@ -11,7 +11,7 @@
 If you discover a security vulnerability in WCAG Guide, please report it
 responsibly. **Do not open a public GitHub Issue for security problems.**
 
-Please report vulnerabilities through **GitHub Security Advisories** — use the
+Please report vulnerabilities through **GitHub Security Advisories**. Use the
 "Report a vulnerability" button on the Security tab of this repository.
 
 Please include:

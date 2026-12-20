@@ -1,11 +1,19 @@
 import http from "node:http";
+import https from "node:https";
+
+import { isLiveBrowserRequest, proxyLiveBrowserRequest, proxyLiveBrowserUpgrade } from "./live-browser-proxy.js";
+import { handleSharingRoute, hasSession, refuseWithoutSession } from "./sharing.js";
 import { readFileSync } from "node:fs";
 
 import { ApiError } from "./errors.js";
+import { renderComplianceReportCsv, renderComplianceReportHtml } from "./compliance-report.js";
+import { isPersonName } from "./service.js";
 
 const dashboardHtml = readFileSync(new URL("./public/dashboard.html", import.meta.url), "utf8");
 const dashboardCss = readFileSync(new URL("./public/dashboard.css", import.meta.url), "utf8");
 const dashboardJs = readFileSync(new URL("./public/dashboard.js", import.meta.url), "utf8");
+const plainFailureJs = readFileSync(new URL("../shared/plain-failure.js", import.meta.url), "utf8");
+const paceSentenceJs = readFileSync(new URL("../shared/pace-sentence.js", import.meta.url), "utf8");
 
 function sendJson(response, statusCode, payload) {
   response.writeHead(statusCode, {
@@ -21,11 +29,12 @@ function sendText(response, statusCode, payload, contentType) {
   response.end(payload);
 }
 
-function sendError(response, statusCode, code, message) {
+function sendError(response, statusCode, code, message, details = null) {
   sendJson(response, statusCode, {
     error: {
       code,
-      message
+      message,
+      ...(details ?? {})
     }
   });
 }
@@ -73,6 +82,66 @@ export function createRequestHandler({ service, healthcheck = null }) {
 
       if (request.method === "GET" && url.pathname === "/dashboard.js") {
         sendText(response, 200, dashboardJs, "text/javascript; charset=utf-8");
+        return;
+      }
+
+      if (request.method === "GET" && url.pathname === "/pace-sentence.js") {
+        sendText(response, 200, paceSentenceJs, "text/javascript; charset=utf-8");
+        return;
+      }
+      if (request.method === "GET" && url.pathname === "/plain-failure.js") {
+        sendText(response, 200, plainFailureJs, "text/javascript; charset=utf-8");
+        return;
+      }
+
+      if (request.method === "GET" && url.pathname === "/people") {
+        sendJson(response, 200, await service.listPeople());
+        return;
+      }
+
+      if (request.method === "GET" && url.pathname === "/reports/portfolio") {
+        sendJson(response, 200, await service.portfolio());
+        return;
+      }
+
+      if (request.method === "GET" && url.pathname === "/reports/compliance") {
+        const query = Object.fromEntries(url.searchParams.entries());
+        if (query.format === "findings-csv") {
+          sendText(response, 200, await service.complianceFindingsCsv(query), "text/csv; charset=utf-8");
+          return;
+        }
+        const report = await service.complianceReport(query);
+        if (query.format === "csv") {
+          sendText(response, 200, renderComplianceReportCsv(report), "text/csv; charset=utf-8");
+        } else if (query.format === "html") {
+          sendText(response, 200, renderComplianceReportHtml(report, {
+            // The same rule as a decision's name; anything else is left off.
+            preparedBy: isPersonName(query.prepared_by) ? query.prepared_by.trim().slice(0, 120) : null
+          }), "text/html; charset=utf-8");
+        } else {
+          sendJson(response, 200, report);
+        }
+        return;
+      }
+
+      if (request.method === "POST" && url.pathname === "/scan-targets/reported-issues") {
+        sendJson(response, 201, await service.reportIssue(await readJson(request)));
+        return;
+      }
+
+      const reportedMatch = /^\/reported-issues\/([0-9a-f-]{36})$/i.exec(url.pathname);
+      if (request.method === "PUT" && reportedMatch) {
+        sendJson(response, 200, await service.updateReportedIssue({ ...(await readJson(request)), id: reportedMatch[1] }));
+        return;
+      }
+
+      if (request.method === "PUT" && url.pathname === "/scan-targets/manual-reviews") {
+        sendJson(response, 200, await service.setManualReview(await readJson(request)));
+        return;
+      }
+
+      if (request.method === "PUT" && url.pathname === "/scan-targets/schedule") {
+        sendJson(response, 200, await service.setRescanSchedule(await readJson(request)));
         return;
       }
 
@@ -137,9 +206,33 @@ export function createRequestHandler({ service, healthcheck = null }) {
         return;
       }
 
+      const pagesMatch = url.pathname.match(/^\/scan-runs\/([0-9a-f-]+)\/pages$/i);
+      if (request.method === "GET" && pagesMatch) {
+        sendJson(response, 200, await service.listRunPages(pagesMatch[1]));
+        return;
+      }
+
+      const documentsMatch = url.pathname.match(/^\/scan-runs\/([0-9a-f-]+)\/documents$/i);
+      if (request.method === "GET" && documentsMatch) {
+        sendJson(response, 200, await service.listRunDocuments(documentsMatch[1]));
+        return;
+      }
+
+      const reviewMatch = url.pathname.match(/^\/scan-runs\/([0-9a-f-]+)\/review-items$/i);
+      if (request.method === "GET" && reviewMatch) {
+        sendJson(response, 200, await service.listRunReviewItems(reviewMatch[1]));
+        return;
+      }
+
+      const cancelMatch = url.pathname.match(/^\/scan-runs\/([0-9a-f-]+)\/cancel$/i);
+      if (request.method === "POST" && cancelMatch) {
+        sendJson(response, 200, await service.cancelScanRun(cancelMatch[1]));
+        return;
+      }
+
       const scanRunMatch = url.pathname.match(/^\/scan-runs\/([0-9a-f-]+)$/i);
       if (request.method === "DELETE" && scanRunMatch) {
-        await service.deleteScanRun(scanRunMatch[1]);
+        await service.deleteScanRun(scanRunMatch[1], url.searchParams.get("deleted_by"));
         response.writeHead(204);
         response.end();
         return;
@@ -158,6 +251,29 @@ export function createRequestHandler({ service, healthcheck = null }) {
       const findingMatch = url.pathname.match(/^\/findings\/([0-9a-f-]+)$/i);
       if (request.method === "GET" && findingMatch) {
         sendJson(response, 200, await service.getFinding(findingMatch[1]));
+        return;
+      }
+
+      const findingEvidenceMatch = url.pathname.match(/^\/findings\/([0-9a-f-]+)\/evidence$/i);
+      if (request.method === "GET" && findingEvidenceMatch) {
+        sendJson(response, 200, { shots: await service.getFindingEvidence(findingEvidenceMatch[1]) });
+        return;
+      }
+
+      const runEvidenceMatch = url.pathname.match(/^\/scan-runs\/([0-9a-f-]+)\/evidence$/i);
+      if (request.method === "GET" && runEvidenceMatch) {
+        sendJson(response, 200, { pairs: await service.listRunEvidencePairs(runEvidenceMatch[1]) });
+        return;
+      }
+
+      const evidenceImageMatch = url.pathname.match(/^\/evidence\/([0-9a-f-]{36})\.jpg$/i);
+      if (request.method === "GET" && evidenceImageMatch) {
+        const image = await service.getEvidenceImage(evidenceImageMatch[1]);
+        if (image == null) {
+          throw new ApiError(404, "not_found", "picture not found");
+        }
+        response.writeHead(200, { "content-type": "image/jpeg", "cache-control": "private, max-age=86400" });
+        response.end(image);
         return;
       }
 
@@ -180,7 +296,7 @@ export function createRequestHandler({ service, healthcheck = null }) {
       sendError(response, 404, "not_found", "route not found");
     } catch (error) {
       if (error instanceof ApiError) {
-        sendError(response, error.statusCode, error.code, error.message);
+        sendError(response, error.statusCode, error.code, error.message, error.details);
         return;
       }
 
@@ -189,6 +305,43 @@ export function createRequestHandler({ service, healthcheck = null }) {
   };
 }
 
-export function createServer(options) {
-  return http.createServer(createRequestHandler(options));
+// One entrance to the app. The local entrance (requireSession false) trusts its
+// caller; the shared entrance requires a session from an invite for everything
+// but /join. Both can issue invites when given an access control.
+export function createServer({
+  liveBrowserUpstream = null,
+  access = null,
+  shareUrl = null,
+  requireSession = false,
+  tls = null,
+  ...options
+}) {
+  const handler = createRequestHandler(options);
+  const listener = async (request, response) => {
+    if (access && await handleSharingRoute(request, response, { access, shareUrl, requireSession })) {
+      return;
+    }
+    if (requireSession && !hasSession(access, request)) {
+      refuseWithoutSession(request, response);
+      return;
+    }
+    if (liveBrowserUpstream && isLiveBrowserRequest(request.url)) {
+      proxyLiveBrowserRequest(liveBrowserUpstream, request, response);
+      return;
+    }
+    handler(request, response);
+  };
+  const server = tls ? https.createServer(tls, listener) : http.createServer(listener);
+  server.on("upgrade", (request, socket, head) => {
+    if (requireSession && !hasSession(access, request)) {
+      socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+      return;
+    }
+    if (liveBrowserUpstream && isLiveBrowserRequest(request.url)) {
+      proxyLiveBrowserUpgrade(liveBrowserUpstream, request, socket, head);
+      return;
+    }
+    socket.destroy();
+  });
+  return server;
 }

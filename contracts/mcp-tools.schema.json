@@ -21,18 +21,25 @@
     },
     "transport": {
       "type": "string",
-      "enum": ["stdio"],
+      "enum": [
+        "stdio"
+      ],
       "description": "Initial transport choice. HTTP transport can be added later as an additive revision."
     },
     "capabilities": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["tools", "resources"],
+      "required": [
+        "tools",
+        "resources"
+      ],
       "properties": {
         "tools": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["listChanged"],
+          "required": [
+            "listChanged"
+          ],
           "properties": {
             "listChanged": {
               "type": "boolean",
@@ -43,7 +50,10 @@
         "resources": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["subscribe", "listChanged"],
+          "required": [
+            "subscribe",
+            "listChanged"
+          ],
           "properties": {
             "subscribe": {
               "type": "boolean",
@@ -58,7 +68,9 @@
         "prompts": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["enabled"],
+          "required": [
+            "enabled"
+          ],
           "properties": {
             "enabled": {
               "type": "boolean",
@@ -83,7 +95,9 @@
                 "const": "list_compliance_profiles"
               }
             },
-            "required": ["name"]
+            "required": [
+              "name"
+            ]
           }
         },
         {
@@ -94,7 +108,9 @@
                 "const": "list_scan_targets"
               }
             },
-            "required": ["name"]
+            "required": [
+              "name"
+            ]
           }
         },
         {
@@ -105,7 +121,9 @@
                 "const": "upsert_scan_target"
               }
             },
-            "required": ["name"]
+            "required": [
+              "name"
+            ]
           }
         },
         {
@@ -116,7 +134,9 @@
                 "const": "get_target_overview"
               }
             },
-            "required": ["name"]
+            "required": [
+              "name"
+            ]
           }
         },
         {
@@ -127,7 +147,9 @@
                 "const": "list_triage_queue"
               }
             },
-            "required": ["name"]
+            "required": [
+              "name"
+            ]
           }
         },
         {
@@ -138,7 +160,9 @@
                 "const": "get_scan_run_summary"
               }
             },
-            "required": ["name"]
+            "required": [
+              "name"
+            ]
           }
         },
         {
@@ -149,7 +173,9 @@
                 "const": "get_scan_run_hvt_groups"
               }
             },
-            "required": ["name"]
+            "required": [
+              "name"
+            ]
           }
         },
         {
@@ -160,7 +186,9 @@
                 "const": "get_finding_detail"
               }
             },
-            "required": ["name"]
+            "required": [
+              "name"
+            ]
           }
         },
         {
@@ -171,7 +199,9 @@
                 "const": "update_finding_status"
               }
             },
-            "required": ["name"]
+            "required": [
+              "name"
+            ]
           }
         },
         {
@@ -182,7 +212,9 @@
                 "const": "trigger_page_rescan"
               }
             },
-            "required": ["name"]
+            "required": [
+              "name"
+            ]
           }
         },
         {
@@ -193,7 +225,9 @@
                 "const": "trigger_path_rescan"
               }
             },
-            "required": ["name"]
+            "required": [
+              "name"
+            ]
           }
         },
         {
@@ -204,7 +238,9 @@
                 "const": "trigger_full_scan"
               }
             },
-            "required": ["name"]
+            "required": [
+              "name"
+            ]
           }
         }
       ]
@@ -241,7 +277,11 @@
           "output_schema": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["generated_at", "default_profile_id", "items"],
+            "required": [
+              "generated_at",
+              "default_profile_id",
+              "items"
+            ],
             "properties": {
               "generated_at": {
                 "type": "string",
@@ -295,7 +335,11 @@
           "output_schema": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["generated_at", "applied_filters", "items"],
+            "required": [
+              "generated_at",
+              "applied_filters",
+              "items"
+            ],
             "properties": {
               "generated_at": {
                 "type": "string",
@@ -304,16 +348,27 @@
               "applied_filters": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["limit"],
+                "required": [
+                  "limit"
+                ],
                 "properties": {
                   "site_key": {
-                    "type": ["string", "null"]
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "environment": {
-                    "type": ["string", "null"]
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "branch": {
-                    "type": ["string", "null"]
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "limit": {
                     "type": "integer",
@@ -343,7 +398,12 @@
           "input_schema": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["site_key", "environment", "branch", "base_url"],
+            "required": [
+              "site_key",
+              "environment",
+              "branch",
+              "base_url"
+            ],
             "properties": {
               "site_key": {
                 "type": "string",
@@ -367,7 +427,10 @@
           "output_schema": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["generated_at", "scan_target"],
+            "required": [
+              "generated_at",
+              "scan_target"
+            ],
             "properties": {
               "generated_at": {
                 "type": "string",
@@ -387,7 +450,11 @@
           "input_schema": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["site_key", "environment", "branch"],
+            "required": [
+              "site_key",
+              "environment",
+              "branch"
+            ],
             "properties": {
               "site_key": {
                 "type": "string",
@@ -451,7 +518,11 @@
           "input_schema": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["site_key", "environment", "branch"],
+            "required": [
+              "site_key",
+              "environment",
+              "branch"
+            ],
             "properties": {
               "site_key": {
                 "type": "string",
@@ -467,15 +538,29 @@
               },
               "severity": {
                 "type": "string",
-                "enum": ["critical", "serious", "moderate", "minor"]
+                "enum": [
+                  "critical",
+                  "serious",
+                  "moderate",
+                  "minor"
+                ]
               },
               "status": {
                 "type": "string",
-                "enum": ["open", "in_progress", "resolved", "ignored"]
+                "enum": [
+                  "open",
+                  "in_progress",
+                  "resolved",
+                  "ignored"
+                ]
               },
               "diff_status": {
                 "type": "string",
-                "enum": ["new", "persistent", "resolved"]
+                "enum": [
+                  "new",
+                  "persistent",
+                  "resolved"
+                ]
               },
               "rule_id": {
                 "type": "string"
@@ -511,6 +596,32 @@
               "scan_target": {
                 "$ref": "#/$defs/scan_target"
               },
+              "scan_in_progress": {
+                "description": "Present when a newer scan is queued or running; the items come from the last finished scan.",
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "state",
+                  "note"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "queued",
+                      "running"
+                    ]
+                  },
+                  "note": {
+                    "type": "string"
+                  }
+                }
+              },
               "applied_filters": {
                 "type": "object"
               },
@@ -530,12 +641,14 @@
         {
           "name": "get_scan_run_summary",
           "title": "Get Scan Run Summary",
-          "description": "Return a compact scan run summary with top issue breakdowns.",
+          "description": "Return a compact scan run summary with top issue breakdowns. While a run is active, check attention: when it is set, the scan is paused waiting for a person, so give them live_browser_url.",
           "read_only": true,
           "input_schema": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["scan_run_id"],
+            "required": [
+              "scan_run_id"
+            ],
             "properties": {
               "scan_run_id": {
                 "type": "string",
@@ -566,6 +679,27 @@
               "top_pages": {
                 "$ref": "#/$defs/top_pages"
               },
+              "fixed_rules": {
+                "description": "Rules with findings this run found fixed, and how many. These are not in top_rules or sample_findings.",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "rule_id",
+                    "count"
+                  ],
+                  "properties": {
+                    "rule_id": {
+                      "type": "string"
+                    },
+                    "count": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  }
+                }
+              },
               "hvt_summary": {
                 "$ref": "#/$defs/hvt_summary"
               },
@@ -587,7 +721,9 @@
           "input_schema": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["scan_run_id"],
+            "required": [
+              "scan_run_id"
+            ],
             "properties": {
               "scan_run_id": {
                 "type": "string",
@@ -595,7 +731,11 @@
               },
               "group_level": {
                 "type": "string",
-                "enum": ["fix_surface_cluster", "component_cluster", "section_cluster"]
+                "enum": [
+                  "fix_surface_cluster",
+                  "component_cluster",
+                  "section_cluster"
+                ]
               },
               "limit": {
                 "type": "integer",
@@ -630,7 +770,11 @@
               },
               "group_level": {
                 "type": "string",
-                "enum": ["fix_surface_cluster", "component_cluster", "section_cluster"]
+                "enum": [
+                  "fix_surface_cluster",
+                  "component_cluster",
+                  "section_cluster"
+                ]
               },
               "total_groups": {
                 "type": "integer",
@@ -654,7 +798,9 @@
           "input_schema": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["finding_id"],
+            "required": [
+              "finding_id"
+            ],
             "properties": {
               "finding_id": {
                 "type": "string",
@@ -696,15 +842,32 @@
           "input_schema": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["finding_id", "status"],
+            "required": [
+              "finding_id",
+              "status"
+            ],
             "properties": {
               "finding_id": {
                 "type": "string",
                 "format": "uuid"
               },
+              "also_finding_ids": {
+                "description": "More findings with the same cause to give the same status, note and name. Every id must exist, or nothing changes.",
+                "type": "array",
+                "maxItems": 200,
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
               "status": {
                 "type": "string",
-                "enum": ["open", "in_progress", "resolved", "ignored"]
+                "enum": [
+                  "open",
+                  "in_progress",
+                  "resolved",
+                  "ignored"
+                ]
               },
               "note": {
                 "type": "string",
@@ -714,6 +877,15 @@
               "ignore_expires_at": {
                 "type": "string",
                 "format": "date-time"
+              },
+              "false_positive": {
+                "type": "boolean",
+                "description": "With status ignored: the scanner is wrong, so the finding is ignored for good and takes no ignore_expires_at. Otherwise ignoring needs an expiry, when the finding reopens."
+              },
+              "changed_by": {
+                "type": "string",
+                "maxLength": 120,
+                "description": "Required: the name of the person this change is made for, as a first and last name or an email. Every status change is a claim someone answers for, since any change can undo another person's. An ignore note needs at least 15 characters."
               }
             }
           },
@@ -735,6 +907,14 @@
               },
               "latest_status_event": {
                 "$ref": "#/$defs/status_event"
+              },
+              "also_updated": {
+                "description": "The also_finding_ids that were changed.",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                }
               }
             }
           }
@@ -742,12 +922,18 @@
         {
           "name": "trigger_page_rescan",
           "title": "Trigger Page Rescan",
-          "description": "Queue a browser scan for one explicit page URL and return the created run handle.",
+          "description": "Queue a browser scan for one explicit page URL and return the created run handle. The scan runs in an attended browser session; poll get_scan_run_summary for progress and attention.",
           "read_only": false,
           "input_schema": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["site_key", "environment", "branch", "page_url", "reason"],
+            "required": [
+              "site_key",
+              "environment",
+              "branch",
+              "page_url",
+              "reason"
+            ],
             "properties": {
               "site_key": {
                 "type": "string",
@@ -779,7 +965,10 @@
           "output_schema": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["generated_at", "run"],
+            "required": [
+              "generated_at",
+              "run"
+            ],
             "properties": {
               "generated_at": {
                 "type": "string",
@@ -794,12 +983,18 @@
         {
           "name": "trigger_path_rescan",
           "title": "Trigger Path Rescan",
-          "description": "Queue a browser scan for one explicit path prefix and return the created run handle.",
+          "description": "Queue a browser scan for one explicit path prefix and return the created run handle. The scan runs in an attended browser session; poll get_scan_run_summary for progress and attention.",
           "read_only": false,
           "input_schema": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["site_key", "environment", "branch", "path_prefix", "reason"],
+            "required": [
+              "site_key",
+              "environment",
+              "branch",
+              "path_prefix",
+              "reason"
+            ],
             "properties": {
               "site_key": {
                 "type": "string",
@@ -831,7 +1026,10 @@
           "output_schema": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["generated_at", "run"],
+            "required": [
+              "generated_at",
+              "run"
+            ],
             "properties": {
               "generated_at": {
                 "type": "string",
@@ -846,12 +1044,17 @@
         {
           "name": "trigger_full_scan",
           "title": "Trigger Full Scan",
-          "description": "Queue a full target scan and return the created run handle.",
+          "description": "Queue a full target scan and return the created run handle. The scan runs in an attended browser session; poll get_scan_run_summary for progress and attention.",
           "read_only": false,
           "input_schema": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["site_key", "environment", "branch", "reason"],
+            "required": [
+              "site_key",
+              "environment",
+              "branch",
+              "reason"
+            ],
             "properties": {
               "site_key": {
                 "type": "string",
@@ -887,7 +1090,10 @@
           "output_schema": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["generated_at", "run"],
+            "required": [
+              "generated_at",
+              "run"
+            ],
             "properties": {
               "generated_at": {
                 "type": "string",
@@ -897,6 +1103,502 @@
                 "$ref": "#/$defs/run_summary"
               }
             }
+          }
+        },
+        {
+          "name": "cancel_scan_run",
+          "title": "Cancel Scan Run",
+          "description": "Cancel a queued or running scan. A queued scan is cancelled at once; a running scan stops before its next page and keeps the pages it checked. Poll get_scan_run_summary until state is cancelled.",
+          "read_only": false,
+          "input_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "scan_run_id"
+            ],
+            "properties": {
+              "scan_run_id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "generated_at",
+              "run"
+            ],
+            "properties": {
+              "generated_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "run": {
+                "$ref": "#/$defs/run_summary"
+              }
+            }
+          }
+        },
+        {
+          "name": "delete_scan_run",
+          "title": "Delete Scan Run",
+          "description": "Delete a finished run whose results are wrong, for example pages scanned without their CSS. Findings only that run saw are removed, and the run after it is relabelled as if it never happened. Needs deleted_by. The site's latest full scan cannot be deleted; run a new full scan first.",
+          "read_only": false,
+          "input_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "scan_run_id",
+              "deleted_by"
+            ],
+            "properties": {
+              "scan_run_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "deleted_by": {
+                "type": "string",
+                "maxLength": 120,
+                "description": "Who decided to delete it: a person's first and last name, or an email."
+              }
+            }
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "generated_at",
+              "deleted_scan_run_id"
+            ],
+            "properties": {
+              "generated_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "deleted_scan_run_id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          }
+        },
+        {
+          "name": "get_compliance_report",
+          "title": "Get Compliance Report",
+          "description": "Summarise one site against ADA Title II (WCAG 2.1 A and AA): the latest full scan, open, in-progress, resolved and waived findings by severity and by WCAG success criterion, waivers with reasons and expiry, and the deadlines. For a person, link format=html at the dashboard's /reports/compliance.",
+          "read_only": true,
+          "input_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "site_key",
+              "environment",
+              "branch"
+            ],
+            "properties": {
+              "site_key": {
+                "type": "string",
+                "minLength": 1
+              },
+              "environment": {
+                "type": "string",
+                "minLength": 1
+              },
+              "branch": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": true,
+            "required": [
+              "generated_at",
+              "scan_target",
+              "standard",
+              "totals",
+              "criteria",
+              "waivers"
+            ],
+            "properties": {
+              "generated_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "report_url": {
+                "type": "string",
+                "format": "uri"
+              }
+            }
+          }
+        },
+        {
+          "name": "list_review_items",
+          "title": "List Review Items",
+          "description": "For one scan run, list what axe could not decide on its own, grouped by rule with example elements, the checks only a person can make (keyboard, focus, captions and so on), and the PDFs and Office files linked from the pages checked. These are not findings: give them to a person to check.",
+          "read_only": true,
+          "input_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "scan_run_id"
+            ],
+            "properties": {
+              "scan_run_id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": true,
+            "required": [
+              "items",
+              "manual_checks"
+            ]
+          }
+        },
+        {
+          "name": "set_rescan_schedule",
+          "title": "Set Rescan Schedule",
+          "description": "Rescan a site every N days (1 to 365), or pass null to stop. A due rescan repeats the last full scan's rule set and options, and is skipped while a full scan is queued or running.",
+          "read_only": false,
+          "input_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "site_key",
+              "environment",
+              "branch",
+              "rescan_every_days"
+            ],
+            "properties": {
+              "site_key": {
+                "type": "string",
+                "minLength": 1
+              },
+              "environment": {
+                "type": "string",
+                "minLength": 1
+              },
+              "branch": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rescan_every_days": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1,
+                "maximum": 365
+              }
+            }
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": true,
+            "required": [
+              "scan_target"
+            ]
+          }
+        },
+        {
+          "name": "record_manual_review",
+          "title": "Record Manual Review",
+          "description": "Record what a person found when checking something axe cannot: a manual check (subject check:<id>, ids from list_review_items manual_checks), a linked document (document:<url>) an undecided rule (undecided:<rule_id>), or one element of it (element:<rule_id> <page url> <selector>, the subject list_review_items gives each element). Result is passes, fails or not_applicable. Only record what a person actually checked.",
+          "read_only": false,
+          "input_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "site_key",
+              "environment",
+              "branch",
+              "subject",
+              "result"
+            ],
+            "properties": {
+              "site_key": {
+                "type": "string",
+                "minLength": 1
+              },
+              "environment": {
+                "type": "string",
+                "minLength": 1
+              },
+              "branch": {
+                "type": "string",
+                "minLength": 1
+              },
+              "subject": {
+                "type": "string",
+                "minLength": 3
+              },
+              "result": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "passes",
+                  "fails",
+                  "not_applicable",
+                  null
+                ],
+                "description": "null clears the result. fails needs a note."
+              },
+              "note": {
+                "type": "string",
+                "description": "What was checked; required when the result is fails, and when an undecided rule passes."
+              },
+              "recorded_by": {
+                "type": "string",
+                "maxLength": 120,
+                "description": "Required with a result: the name of the person who made the check, as a first and last name or an email."
+              },
+              "scan_run_id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "For an undecided rule: the scan whose listed elements the person checked. The result covers those elements; a later scan listing others asks for a recheck. Defaults to the latest full scan."
+              }
+            }
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": true,
+            "required": []
+          }
+        },
+        {
+          "name": "get_usage_guide",
+          "title": "Usage Guide",
+          "description": "Read this first. How to scan a site, check a scan is trustworthy, fix findings, rescan, record decisions and hand manual checks to a person, with the tool for each step.",
+          "read_only": true,
+          "input_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {}
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "guide"
+            ],
+            "properties": {
+              "guide": {
+                "type": "string",
+                "description": "The guide, in Markdown."
+              }
+            }
+          }
+        },
+        {
+          "name": "get_finding_evidence",
+          "title": "Get finding evidence",
+          "description": "Pictures of a finding's problem, oldest first: the element when a scan found it, and where it was once a later scan no longer found it. The JPEGs come back as image content for an agent that can see. Look at them before marking a fix done.",
+          "read_only": true,
+          "input_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "finding_id"
+            ],
+            "properties": {
+              "finding_id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "generated_at",
+              "finding_id",
+              "shots"
+            ],
+            "properties": {
+              "generated_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "finding_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "shots": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "scan_run_id",
+                    "state",
+                    "page_url",
+                    "selector",
+                    "has_image",
+                    "width",
+                    "height",
+                    "image_url"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "scan_run_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "state": {
+                      "enum": [
+                        "present",
+                        "absent"
+                      ]
+                    },
+                    "page_url": {
+                      "type": "string"
+                    },
+                    "selector": {
+                      "type": "string"
+                    },
+                    "has_image": {
+                      "type": "boolean"
+                    },
+                    "width": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "height": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "image_url": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "report_issue",
+          "title": "Report Issue",
+          "description": "Record an accessibility problem you found that the scan did not flag (a keyboard trap, a skipped heading level, a control that only works with a mouse, an untagged PDF). It stays open, listed by list_review_items under reported_issues, until marked fixed with update_reported_issue. Report what you saw on the page, not a guess.",
+          "read_only": false,
+          "input_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "site_key",
+              "environment",
+              "branch",
+              "page_url",
+              "criterion",
+              "description",
+              "reported_by"
+            ],
+            "properties": {
+              "site_key": {
+                "type": "string",
+                "minLength": 1
+              },
+              "environment": {
+                "type": "string",
+                "minLength": 1
+              },
+              "branch": {
+                "type": "string",
+                "minLength": 1
+              },
+              "page_url": {
+                "type": "string",
+                "minLength": 1
+              },
+              "selector": {
+                "type": "string",
+                "description": "A CSS selector for the element, if there is one."
+              },
+              "criterion": {
+                "type": "string",
+                "description": "The WCAG success criterion it fails, like 2.1.1."
+              },
+              "description": {
+                "type": "string",
+                "minLength": 10,
+                "description": "What is wrong and how you found it."
+              },
+              "reported_by": {
+                "type": "string",
+                "maxLength": 120,
+                "description": "Who found it: a person's name, or the agent's name."
+              }
+            }
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": true,
+            "required": [
+              "reported_issue"
+            ]
+          }
+        },
+        {
+          "name": "update_reported_issue",
+          "title": "Update Reported Issue",
+          "description": "Mark a reported issue fixed (after rescanning and checking it), not_an_issue (with a note saying why), or open again.",
+          "read_only": false,
+          "input_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "status",
+              "updated_by"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "open",
+                  "fixed",
+                  "not_an_issue"
+                ]
+              },
+              "note": {
+                "type": "string"
+              },
+              "updated_by": {
+                "type": "string",
+                "maxLength": 120
+              }
+            }
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": true,
+            "required": [
+              "reported_issue"
+            ]
           }
         }
       ]
@@ -978,7 +1680,12 @@
     "scan_target": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["site_key", "environment", "branch", "base_url"],
+      "required": [
+        "site_key",
+        "environment",
+        "branch",
+        "base_url"
+      ],
       "properties": {
         "site_key": {
           "type": "string"
@@ -1018,14 +1725,114 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 5
+        },
+        "dark_mode": {
+          "type": "boolean",
+          "description": "Checking pages in the dark colour scheme (prefers-color-scheme: dark). Left out, a page is checked again in dark only if it looks different there. true always checks; false never does. Problems found only in dark mode say so."
         }
       }
     },
     "run_summary": {
       "type": "object",
       "additionalProperties": true,
-      "required": ["id", "scan_target", "mode", "state", "summary", "scanner_context"],
+      "required": [
+        "id",
+        "scan_target",
+        "mode",
+        "state",
+        "summary",
+        "scanner_context"
+      ],
       "properties": {
+        "attention": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Set while an attended scan is paused waiting for a person, for example a site check to clear. Give the person live_browser_url; the scan resumes once they clear it, or skips the page after 10 minutes."
+        },
+        "live_browser_url": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uri",
+          "description": "While the run is queued or running in attended mode, the live view of the scanner's browser, where a person can watch the scan and clear site checks. Null otherwise."
+        },
+        "outcome": {
+          "type": "object",
+          "description": "Why the run failed or stopped early, and which pages it could not check. A finding on a page listed in pages_failed was not rechecked, so its status says nothing about this run.",
+          "properties": {
+            "failure_reason": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "stop_reason": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "pages_failed": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "error": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "pages_skipped_by_robots": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "pages_missing_styles": {
+              "description": "Pages scanned without some of their stylesheets. Colour contrast results on them are not reliable; check that the CSS loads from the scanned address.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "stylesheets": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "pages_lost_text": {
+              "description": "Lines a page showed at its previous scan and no longer shows. A fix may have hidden them, or an editor removed them; look before accepting the fix.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "lines": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
         "id": {
           "type": "string",
           "format": "uuid"
@@ -1035,14 +1842,27 @@
         },
         "mode": {
           "type": "string",
-          "enum": ["full", "path", "page"]
+          "enum": [
+            "full",
+            "path",
+            "page"
+          ]
         },
         "state": {
           "type": "string",
-          "enum": ["queued", "running", "completed", "failed"]
+          "enum": [
+            "queued",
+            "running",
+            "completed",
+            "failed",
+            "cancelled"
+          ]
         },
         "reason": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "compliance_profile": {
           "$ref": "#/$defs/compliance_profile"
@@ -1051,11 +1871,17 @@
           "$ref": "#/$defs/scan_options"
         },
         "started_at": {
-          "type": ["string", "null"],
+          "type": [
+            "string",
+            "null"
+          ],
           "format": "date-time"
         },
         "completed_at": {
-          "type": ["string", "null"],
+          "type": [
+            "string",
+            "null"
+          ],
           "format": "date-time"
         },
         "summary": {
@@ -1136,7 +1962,11 @@
     "open_counts": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["total", "by_severity", "by_status"],
+      "required": [
+        "total",
+        "by_severity",
+        "by_status"
+      ],
       "properties": {
         "total": {
           "type": "integer",
@@ -1194,7 +2024,11 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["rule_id", "finding_count", "highest_severity"],
+        "required": [
+          "rule_id",
+          "finding_count",
+          "highest_severity"
+        ],
         "properties": {
           "rule_id": {
             "type": "string"
@@ -1205,7 +2039,12 @@
           },
           "highest_severity": {
             "type": "string",
-            "enum": ["critical", "serious", "moderate", "minor"]
+            "enum": [
+              "critical",
+              "serious",
+              "moderate",
+              "minor"
+            ]
           }
         }
       }
@@ -1216,7 +2055,11 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["normalized_url", "finding_count", "highest_severity"],
+        "required": [
+          "normalized_url",
+          "finding_count",
+          "highest_severity"
+        ],
         "properties": {
           "normalized_url": {
             "type": "string",
@@ -1228,7 +2071,12 @@
           },
           "highest_severity": {
             "type": "string",
-            "enum": ["critical", "serious", "moderate", "minor"]
+            "enum": [
+              "critical",
+              "serious",
+              "moderate",
+              "minor"
+            ]
           }
         }
       }
@@ -1251,11 +2099,20 @@
         },
         "group_level": {
           "type": "string",
-          "enum": ["fix_surface_cluster", "component_cluster", "section_cluster"]
+          "enum": [
+            "fix_surface_cluster",
+            "component_cluster",
+            "section_cluster"
+          ]
         },
         "highest_severity": {
           "type": "string",
-          "enum": ["critical", "serious", "moderate", "minor"]
+          "enum": [
+            "critical",
+            "serious",
+            "moderate",
+            "minor"
+          ]
         },
         "finding_count": {
           "type": "integer",
@@ -1269,28 +2126,48 @@
           "type": "string"
         },
         "representative_url": {
-          "type": ["string", "null"],
+          "type": [
+            "string",
+            "null"
+          ],
           "format": "uri"
         },
         "path_prefix": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "likely_fix_surface": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "suggested_first_look": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         }
       }
     },
     "hvt_summary": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["group_level", "total_groups", "items"],
+      "required": [
+        "group_level",
+        "total_groups",
+        "items"
+      ],
       "properties": {
         "group_level": {
           "type": "string",
-          "enum": ["fix_surface_cluster", "component_cluster", "section_cluster"]
+          "enum": [
+            "fix_surface_cluster",
+            "component_cluster",
+            "section_cluster"
+          ]
         },
         "total_groups": {
           "type": "integer",
@@ -1325,20 +2202,49 @@
         },
         "severity": {
           "type": "string",
-          "enum": ["critical", "serious", "moderate", "minor"]
+          "enum": [
+            "critical",
+            "serious",
+            "moderate",
+            "minor"
+          ]
         },
         "status": {
           "type": "string",
-          "enum": ["open", "in_progress", "resolved", "ignored"]
+          "enum": [
+            "open",
+            "in_progress",
+            "resolved",
+            "ignored"
+          ]
+        },
+        "wcag_criteria": {
+          "type": "array",
+          "description": "WCAG success criteria the finding fails, as numbers such as 2.5.3.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "title_ii_required": {
+          "type": "boolean",
+          "description": "True when WCAG 2.1 A or AA, the ADA Title II standard, requires the fix. False for WCAG 2.2-only rules and best practices."
         },
         "diff_status": {
           "type": "string",
-          "enum": ["new", "persistent", "resolved"]
+          "enum": [
+            "new",
+            "persistent",
+            "resolved"
+          ]
         },
         "latest_instance": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["normalized_url", "selector_excerpt", "detected_at"],
+          "required": [
+            "normalized_url",
+            "selector_excerpt",
+            "detected_at"
+          ],
           "properties": {
             "normalized_url": {
               "type": "string",
@@ -1377,14 +2283,27 @@
         },
         "severity": {
           "type": "string",
-          "enum": ["critical", "serious", "moderate", "minor"]
+          "enum": [
+            "critical",
+            "serious",
+            "moderate",
+            "minor"
+          ]
         },
         "status": {
           "type": "string",
-          "enum": ["open", "in_progress", "resolved", "ignored"]
+          "enum": [
+            "open",
+            "in_progress",
+            "resolved",
+            "ignored"
+          ]
         },
         "ignore_expires_at": {
-          "type": ["string", "null"],
+          "type": [
+            "string",
+            "null"
+          ],
           "format": "date-time"
         },
         "scan_target": {
@@ -1393,19 +2312,31 @@
         "rule_metadata": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["rule_id", "rule_tags"],
+          "required": [
+            "rule_id",
+            "rule_tags"
+          ],
           "properties": {
             "rule_id": {
               "type": "string"
             },
             "rule_help": {
-              "type": ["string", "null"]
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "rule_description": {
-              "type": ["string", "null"]
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "rule_help_url": {
-              "type": ["string", "null"],
+              "type": [
+                "string",
+                "null"
+              ],
               "format": "uri"
             },
             "rule_tags": {
@@ -1452,7 +2383,10 @@
               "type": "string"
             },
             "failure_summary": {
-              "type": ["string", "null"]
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "detected_at": {
               "type": "string",
@@ -1480,17 +2414,33 @@
         },
         "previous_status": {
           "type": "string",
-          "enum": ["open", "in_progress", "resolved", "ignored"]
+          "enum": [
+            "open",
+            "in_progress",
+            "resolved",
+            "ignored"
+          ]
         },
         "new_status": {
           "type": "string",
-          "enum": ["open", "in_progress", "resolved", "ignored"]
+          "enum": [
+            "open",
+            "in_progress",
+            "resolved",
+            "ignored"
+          ]
         },
         "note": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "ignore_expires_at": {
-          "type": ["string", "null"],
+          "type": [
+            "string",
+            "null"
+          ],
           "format": "date-time"
         },
         "changed_by": {

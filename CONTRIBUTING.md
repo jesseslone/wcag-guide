@@ -24,11 +24,18 @@ free to include them.
    ```
 2. Start the local stack:
    ```
-   docker compose up -d
+   ./scripts/dev/up.sh
    ```
 3. Run the tests:
    ```
-   npm test
+   npm test            # unit and integration tests
+   npm run test:db     # also the Postgres tests, against a disposable wcag_guide_test database
+   npm run test:e2e:ui # dashboard browser tests (needs Chromium; no stack needed)
+   ```
+   Create the test database once:
+   ```
+   docker compose exec -T db psql -U wcag_guide -d wcag_guide -c "CREATE DATABASE wcag_guide_test"
+   DB_NAME=wcag_guide_test ./scripts/db/migrate.sh
    ```
 
 ## Pull Request Guidelines

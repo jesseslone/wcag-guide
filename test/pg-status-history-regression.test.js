@@ -181,7 +181,8 @@ test("Postgres-backed finding detail and status update paths use valid status hi
     "/findings/44444444-4444-4444-8444-444444444441/status",
     {
       status: "resolved",
-      note: "Patched in application code."
+      note: "Patched in application code.",
+      changed_by: "Dana Lee"
     }
   );
   assert.equal(patchResponse.status, 200);

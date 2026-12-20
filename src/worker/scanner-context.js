@@ -3,9 +3,10 @@ function getAdapterDefaults(adapterKind) {
     case "playwright-axe":
       return {
         engine: "axe-core",
-        engine_version: process.env.AXE_CORE_VERSION ?? "4.11.0",
+        engine_version: process.env.AXE_CORE_VERSION ?? "4.14.1",
         browser: "chromium",
-        browser_version: process.env.PLAYWRIGHT_VERSION ?? "1.54.2"
+        // The real Chromium version comes from the browser itself once it runs.
+        browser_version: "pending"
       };
     case "demo":
       return {
@@ -17,9 +18,9 @@ function getAdapterDefaults(adapterKind) {
     default:
       return {
         engine: "adapter",
-        engine_version: process.env.AXE_CORE_VERSION ?? "4.11.0",
+        engine_version: process.env.AXE_CORE_VERSION ?? "4.14.1",
         browser: "unknown",
-        browser_version: process.env.PLAYWRIGHT_VERSION ?? "1.54.2"
+        browser_version: process.env.PLAYWRIGHT_VERSION ?? "1.66.0"
       };
   }
 }

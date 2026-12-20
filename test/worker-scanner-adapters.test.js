@@ -159,7 +159,7 @@ test("playwright axe adapter scans through injected modules", async () => {
     ["context.newPage"],
     ["goto", "https://docs.example.com/docs/page", "networkidle"],
     ["builder", true],
-    ["withTags", ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]],
+    ["withTags", ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "best-practice"]],
     ["page.close"],
     ["context.close"],
     ["browser.close"]

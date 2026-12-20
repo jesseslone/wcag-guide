@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.2.0 — 2026-12-20
+
+### Breaking
+- Status changes, ignores, manual reviews and run deletions need a person's name (`changed_by`, `recorded_by`, `deleted_by`).
+- An ignore needs a reason of at least 15 characters.
+- A full scan of an address another target already uses answers 409 `same_site` unless the request sets `new_target: true`.
+- Headless scans refuse public sites. Scan those in the attended (headed) browser.
+- Database migrations 0012 to 0024. Run `./scripts/db/migrate.sh` before starting the new version.
+
+### Added
+- Attended scans, now the default: a headed browser on a virtual display, watched and driven from the dashboard over noVNC.
+- Sharing: an invite link or PIN for colleagues on the network (`up.sh --share`, port 8443).
+- Local dev servers on the host scan as they look in your browser.
+- Before and after pictures of each finding, with a marked outline, and a warning when a page stops showing text it used to show.
+- `wguide review` and the `wcag-guide-visual-review` skill: a reviewer with no tools checks fixes by eye, a few at a time.
+- Review items beyond failures: elements axe could not decide, best-practice advisories, and a keyboard check for unreachable controls and invisible focus.
+- Dark-mode checking on sites that follow the device's colour setting (`scan_options.dark_mode` to force it on or off).
+- Reported issues: people and agents can record problems the scan missed (`report_issue`, `update_reported_issue`).
+- Compliance report in HTML and CSV: Prepared by, report ID, who marked what fixed, pages checked, manual checks still owed, and the pace toward the April 26, 2027 Title II deadline.
+- MCP: a usage guide agents read first, `delete_scan_run`, `also_finding_ids` for one status on findings with the same cause. 22 tools in all.
+- Polite crawling: backoff on 429 and 503, and a stop when a site keeps refusing.
+- Full scans start from the site's sitemaps as well as its home page: those robots.txt names, or /sitemap.xml.
+
+### Changed
+- The Title II profile targets WCAG 2.1 AA with the April 26, 2027 deadline.
+- Plainer wording across the dashboard; phone layout; keyboard shortcuts; focus returns after dialogs.
+
 ## 0.1.0 — 2026-03-15
 
 Initial public release.

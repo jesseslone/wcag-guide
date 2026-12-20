@@ -141,14 +141,28 @@ paths:
           $ref: '#/components/responses/NotFound'
     delete:
       summary: Delete a completed or failed scan run
+      description: >-
+        Needs the name of who is deleting it. The deletion is recorded and listed in the
+        compliance report. The site's latest completed full scan cannot be deleted.
       operationId: deleteScanRun
       parameters:
         - $ref: '#/components/parameters/ScanRunId'
+        - name: deleted_by
+          in: query
+          required: true
+          description: Who is deleting the run, as a first and last name or an email.
+          schema:
+            type: string
+            maxLength: 120
       responses:
         '204':
           description: Deleted
+        '400':
+          description: No name, or not a first and last name or an email
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: The run is active, or is the site's latest full scan
 
   /scan-runs/{scanRunId}/findings:
     get:
@@ -161,6 +175,14 @@ paths:
         - $ref: '#/components/parameters/Severity'
         - $ref: '#/components/parameters/RuleId'
         - $ref: '#/components/parameters/PathPrefix'
+        - name: repeats
+          in: query
+          required: false
+          description: collapse lists an element failing the same way on many pages once, with repeat_count.
+          schema:
+            type: string
+            enum: [all, collapse]
+            default: all
         - $ref: '#/components/parameters/SortBy'
         - $ref: '#/components/parameters/SortOrder'
         - $ref: '#/components/parameters/Page'
@@ -559,7 +581,7 @@ components:
           enum: [full, path, page]
         state:
           type: string
-          enum: [queued, running, completed, failed]
+          enum: [queued, running, completed, failed, cancelled]
         reason:
           type: string
           nullable: true
@@ -649,6 +671,9 @@ components:
           $ref: '#/components/schemas/FindingStatus'
         diff_status:
           $ref: '#/components/schemas/FindingDiffStatus'
+        repeat_count:
+          type: integer
+          description: With repeats=collapse, how many pages share this row.
         ignore_expires_at:
           type: string
           format: date-time

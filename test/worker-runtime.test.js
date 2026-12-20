@@ -73,3 +73,10 @@ test("runtime scanner context overrides stale queued metadata for playwright sca
     normalization_version: "norm-v1"
   });
 });
+
+test("before the browser has run, a playwright scan says its browser version is pending, not the Playwright version", () => {
+  const scannerContext = resolveScannerContext({ adapterKind: "playwright-axe", env: {} });
+  assert.equal(scannerContext.engine, "axe-core");
+  assert.equal(scannerContext.browser, "chromium");
+  assert.equal(scannerContext.browser_version, "pending");
+});

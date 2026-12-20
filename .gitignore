@@ -10,3 +10,4 @@ npm-debug.log*
 .claude/
 certs/*.crt
 certs/*.pem
+.wcag-guide/

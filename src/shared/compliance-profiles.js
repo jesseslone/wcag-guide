@@ -3,7 +3,7 @@ export const complianceProfileVersion = "cp-v1";
 const profiles = Object.freeze({
   title_ii_2026: {
     id: "title_ii_2026",
-    label: "Title II 2026",
+    label: "Title II (WCAG 2.1 AA)",
     version: complianceProfileVersion,
     standard_target: "WCAG 2.1 AA",
     axe_tags: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"],

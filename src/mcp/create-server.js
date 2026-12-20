@@ -45,7 +45,8 @@ export function createMcpServer({ service, dashboardUrl, now = () => new Date(),
   const adapter = new SiteUaMcpAdapter({ service, now, dashboardUrl });
   const log = createLogger(logger);
   const server = new Server(serverInfo, {
-    capabilities
+    capabilities,
+    instructions: "WCAG-Guide scans websites for WCAG 2.1 AA problems and tracks fixes. Call get_usage_guide before your first scan: it gives the scan, fix and rescan loop and how to tell a trustworthy scan from a broken one."
   });
 
   server.setRequestHandler(ListToolsRequestSchema, async (request) =>
@@ -61,7 +62,7 @@ export function createMcpServer({ service, dashboardUrl, now = () => new Date(),
         tool: toolName,
         outcome: "ok"
       });
-      return adapter.toolResult(toolName, payload);
+      return await adapter.toolResult(toolName, payload);
     } catch (error) {
       if (error instanceof ApiError || error instanceof McpError) {
         log("tool_call", {

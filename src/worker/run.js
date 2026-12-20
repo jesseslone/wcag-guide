@@ -1,7 +1,8 @@
 import fs from "node:fs/promises";
 
 import { executeScanJob } from "./scan-worker.js";
-import { createScannerAdapter, createHttpFetchPage } from "./runtime.js";
+import { politenessFromEnv } from "./politeness.js";
+import { createScanRuntime } from "./runtime.js";
 import { resolveScannerContext } from "./scanner-context.js";
 
 async function loadJobPayload() {
@@ -19,7 +20,8 @@ async function loadJobPayload() {
 
 async function main() {
   const job = await loadJobPayload();
-  const scanner = createScannerAdapter(process.env.SCANNER_ADAPTER);
+  const runtime = await createScanRuntime();
+  const scanner = runtime.scanner;
   const effectiveJob = {
     ...job,
     scanner_context: resolveScannerContext({
@@ -30,17 +32,16 @@ async function main() {
 
   try {
     const result = await executeScanJob(effectiveJob, {
-      fetchPage: createHttpFetchPage(effectiveJob.scanner_context?.user_agent),
+      fetchPage: runtime.fetchPageFor(effectiveJob.scanner_context?.user_agent),
       scanner,
+      ...politenessFromEnv(),
       timeoutMs: Number.parseInt(process.env.WORKER_FETCH_TIMEOUT_MS ?? "30000", 10),
       retryDelayMs: Number.parseInt(process.env.WORKER_RETRY_DELAY_MS ?? "250", 10)
     });
 
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
   } finally {
-    if (typeof scanner.close === "function") {
-      await scanner.close();
-    }
+    await runtime.close();
   }
 }
 

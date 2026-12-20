@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>WCAG-Guide — Self-hosted WCAG 2.1 Compliance Tracking</title>
+  <title>WCAG-Guide: Self-hosted WCAG 2.1 Compliance Tracking</title>
   <meta name="description" content="Free, open-source WCAG 2.1 compliance scanner and remediation tracker. Built for government teams who need accessible websites.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230e6d66'/%3E%3Cpath d='M18 34c7-2 12-9 14-16 2 7 7 14 14 16-7 2-12 9-14 16-2-7-7-14-14-16Z' fill='%23fffaf1'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
@@ -28,7 +28,7 @@
     <section class="hero">
       <div class="container">
         <h1>Accessibility compliance, together</h1>
-        <p class="subtitle">You bring the expertise. Your AI agent brings the throughput. WCAG-Guide is an open-source scanner and remediation tracker where humans and AI agents work side by side to ship accessible websites.</p>
+        <p class="subtitle">WCAG-Guide is an open-source scanner and remediation tracker for WCAG 2.1. A person works in a web dashboard, and an AI coding agent works through an MCP server, both acting on the same findings. It targets WCAG 2.1 AA, the standard the ADA Title II rule requires state and local governments serving 50,000 people or more to meet by April 26, 2027. It runs on your own machine with Docker Compose and is MIT licensed.</p>
         <div class="hero-actions">
           <a class="btn btn-primary" href="quickstart.html">Get started</a>
           <a class="btn btn-secondary" href="https://github.com/jesseslone/wcag-guide">View on GitHub</a>
@@ -41,15 +41,15 @@
         <div class="gallery-grid">
           <figure class="gallery-item">
             <img src="screenshots/runs-list-light.png" alt="Run list view in light theme" loading="lazy">
-            <figcaption>Scan runs overview &mdash; light theme</figcaption>
+            <figcaption>Scan runs overview, light theme</figcaption>
           </figure>
           <figure class="gallery-item">
             <img src="screenshots/run-detail-dark.png" alt="Run detail view in dark theme" loading="lazy">
-            <figcaption>Run detail with HVT groups &mdash; dark theme</figcaption>
+            <figcaption>Run detail with HVT groups, dark theme</figcaption>
           </figure>
           <figure class="gallery-item">
             <img src="screenshots/finding-detail-code.png" alt="Finding detail in code theme" loading="lazy">
-            <figcaption>Finding detail &mdash; code theme</figcaption>
+            <figcaption>Finding detail, code theme</figcaption>
           </figure>
         </div>
       </div>
@@ -57,31 +57,43 @@
 
     <section class="features">
       <div class="container">
-        <h2>Two interfaces, one workflow</h2>
+        <h2>What it does</h2>
         <div class="feature-grid">
           <div class="feature-card">
-            <h3>Your dashboard</h3>
-            <p>Review findings, update statuses, and track remediation progress in a clean web UI. Three themes &mdash; light, dark, and code &mdash; because you'll be spending time here.</p>
+            <h3>Scans you can watch</h3>
+            <p>The worker scans in a real, visible Chromium. Open the Live browser in the dashboard to watch it work, and if a site shows a challenge page or answers 403, 429 or 503 the scan pauses until a person clears it.</p>
+          </div>
+          <div class="feature-card">
+            <h3>Local dev servers</h3>
+            <p>It scans <code>http://localhost:1313</code> as you open it in your browser, forwarding the port from its container so your CSS and images load.</p>
+          </div>
+          <div class="feature-card">
+            <h3>More than axe</h3>
+            <p>Every scan walks each page looking for controls a keyboard never reaches, or ones that show no focus when they should, then lists the rules axe could not decide on, best-practice advisories, and any linked PDF or Office files for a person to check.</p>
+          </div>
+          <div class="feature-card">
+            <h3>Dark mode</h3>
+            <p>When a page looks different in the dark colour scheme, the scan checks it again in dark and reports what fails only there.</p>
+          </div>
+          <div class="feature-card">
+            <h3>Before and after pictures</h3>
+            <p>Every problem is photographed when found and again on the next scan, and a run warns when text a page showed before is gone, so a fix that hides content is caught.</p>
           </div>
           <div class="feature-card">
             <h3>Your agent's MCP server</h3>
-            <p>Your AI coding assistant scans sites, triages issues, and triggers rescans through the Model Context Protocol. Works with Claude Code, OpenCode, and any MCP client.</p>
+            <p>22 MCP tools let an AI coding agent scan, triage, rescan, report problems the scan missed and record decisions, with any stdio MCP client.</p>
           </div>
           <div class="feature-card">
-            <h3>Automated WCAG scanning</h3>
-            <p>Browser-based scans powered by axe-core and Playwright. Configurable compliance profiles for WCAG 2.1 Level A, AA, and AAA.</p>
+            <h3>Grouped, diff-aware triage</h3>
+            <p>Findings are grouped by shared cause, so one template fix clears many, each run shows what is new, fixed and still open, and every status change records who decided.</p>
           </div>
           <div class="feature-card">
-            <h3>High-Value Target grouping</h3>
-            <p>Findings clustered by root cause so you fix the pattern, not just the symptom. Your agent can identify these clusters and start fixing while you review.</p>
+            <h3>Compliance report</h3>
+            <p>A printable ADA Title II report and CSV with counts by severity and success criterion, waivers with their reasons and expiry, and the deadline.</p>
           </div>
           <div class="feature-card">
-            <h3>Diff-aware triage</h3>
-            <p>See what's new, what's fixed, and what persists across scan runs. No more manually comparing reports &mdash; the tool tracks the delta for you.</p>
-          </div>
-          <div class="feature-card">
-            <h3>Self-hosted, no strings</h3>
-            <p>Runs on your own infrastructure with Docker Compose. No per-seat pricing, no vendor lock-in, no waiting on someone else's roadmap. MIT licensed.</p>
+            <h3>Self-hosted, shareable</h3>
+            <p>Invite colleagues with a link or a 6-digit PIN to watch and help over the network.</p>
           </div>
         </div>
       </div>
@@ -90,7 +102,7 @@
 
   <footer>
     <div class="container">
-      WCAG-Guide &mdash; MIT License &mdash; <a href="https://github.com/jesseslone/wcag-guide">GitHub</a>
+      WCAG-Guide · MIT License · <a href="https://github.com/jesseslone/wcag-guide">GitHub</a>
     </div>
   </footer>
 </body>

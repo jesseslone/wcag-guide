@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MCP Integration — WCAG-Guide</title>
+  <title>MCP Integration | WCAG-Guide</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230e6d66'/%3E%3Cpath d='M18 34c7-2 12-9 14-16 2 7 7 14 14 16-7 2-12 9-14 16-2-7-7-14-14-16Z' fill='%23fffaf1'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -26,10 +26,9 @@
   <main class="page-content">
     <div class="container">
       <h1>MCP Integration</h1>
-      <p>WCAG-Guide includes a Model Context Protocol (MCP) server that exposes accessibility scanning and remediation tools to AI agents. This lets an LLM-based agent autonomously scan sites, triage findings, update statuses, and trigger rescans.</p>
+      <p>WCAG-Guide includes a Model Context Protocol server. An AI coding agent can use it to scan sites, triage findings, rescan, report what the scan missed, and record decisions. It works on the same data a person sees in the dashboard, and most results carry a link back to that same view. Have your agent call <code>get_usage_guide</code> first; it returns the scan, fix and rescan loop with the tool for each step. Docker must be running. Run on your machine, the server starts the Docker Compose stack if it is not already up; it can also run inside the app container.</p>
 
       <h2>Starting the MCP server</h2>
-      <p><strong>Prerequisite:</strong> Docker must be running. The MCP server auto-bootstraps the Docker Compose stack if it is not already running.</p>
 <pre><code># From the cloned repo (no global install required)
 node bin/wguide.js mcp
 
@@ -38,10 +37,23 @@ wguide mcp
 
 # Or, once published to npm
 npx wcag-guide mcp</code></pre>
-      <p>The server connects via stdio transport. Use <code>--no-bootstrap</code> to disable auto-bootstrap, or <code>--bootstrap=always</code> to force it.</p>
-      <p>The MCP server surfaces a <code>dashboard_url</code> field in key responses (scan triggers, target overview, run summary) so agents can direct users to <code>http://localhost:8080/dashboard</code> to review findings visually.</p>
+      <p>The server uses stdio transport and talks to the app at <code>http://127.0.0.1:8080</code>. Use <code>--no-bootstrap</code> to skip starting the stack, or <code>--bootstrap=always</code> to force it.</p>
+      <p>Agents should call <code>get_usage_guide</code> first. It returns the scan, fix and rescan loop with the tool for each step. The same text is the <code>wcag-guide://guide</code> resource. Most results include a <code>dashboard_url</code> so the agent can send a person to the same view.</p>
 
       <h2>Client configuration</h2>
+
+      <h3>Docker only</h3>
+      <p>Nothing but Docker on your machine: the server runs inside the app container. Start the stack first with <code>./scripts/dev/up.sh</code>, because the server cannot start its own container. Use this in any client's MCP config:</p>
+<pre><code>{
+  "mcpServers": {
+    "wcag-guide": {
+      "command": "docker",
+      "args": ["compose", "-f", "/absolute/path/to/wcag-guide/docker-compose.yml",
+               "exec", "-T", "app", "node", "bin/wguide.js", "mcp", "--no-bootstrap"]
+    }
+  }
+}</code></pre>
+      <p>The configurations below run the server with Node.js on your machine instead, which can also start the stack for you.</p>
 
       <h3>Claude Code</h3>
       <p>Add to your project's <code>.mcp.json</code>:</p>
@@ -72,114 +84,146 @@ npx wcag-guide mcp</code></pre>
       <p>Any MCP client that supports stdio transport can connect. Point it at the absolute path to <code>bin/wguide.js mcp</code>.</p>
 
       <h2>Available tools</h2>
+      <p>22 tools, defined in <code>contracts/mcp-tools.schema.json</code>.</p>
       <table class="tool-table">
         <thead>
           <tr><th>Tool</th><th>Description</th></tr>
         </thead>
         <tbody>
           <tr>
+            <td><code>get_usage_guide</code></td>
+            <td>Read this first. How to scan a site, check a scan is trustworthy, fix findings, rescan, record decisions and hand manual checks to a person.</td>
+          </tr>
+          <tr>
             <td><code>list_compliance_profiles</code></td>
-            <td>List available compliance profiles (WCAG 2.1 A, AA, AAA targets) and identify the default.</td>
+            <td>List the compliance profiles (WCAG 2.1 A, AA, and a selective AAA set) and the default.</td>
           </tr>
           <tr>
             <td><code>list_scan_targets</code></td>
-            <td>List registered scan targets, optionally filtered by site key, environment, or branch.</td>
+            <td>List configured scan targets, filtered by site key, environment, or branch.</td>
           </tr>
           <tr>
             <td><code>upsert_scan_target</code></td>
-            <td>Create or update a scan target (site key + environment + branch + base URL).</td>
+            <td>Create or update a scan target with its current base URL.</td>
           </tr>
           <tr>
             <td><code>get_target_overview</code></td>
-            <td>Get a compact remediation summary for one scan target: latest run state, open finding counts by severity, and recent trend.</td>
+            <td>Compact remediation summary for one target.</td>
           </tr>
           <tr>
             <td><code>list_triage_queue</code></td>
-            <td>Paginated list of findings for a target, filterable by status, severity, diff state, rule ID, and URL path prefix.</td>
+            <td>Paginated findings queue for one target, with filters.</td>
           </tr>
           <tr>
             <td><code>get_scan_run_summary</code></td>
-            <td>Detailed summary of one scan run: pages scanned, finding counts, diff breakdown, scanner context.</td>
+            <td>Summary of a scan run with top rules and pages. While a run is active, <code>attention</code> means it is paused for a person; give them <code>live_browser_url</code>.</td>
           </tr>
           <tr>
             <td><code>get_scan_run_hvt_groups</code></td>
-            <td>High-Value Target groupings for a run. Groups findings by rule + path cluster to identify root-cause patterns.</td>
+            <td>High-value target groups for a run: findings that share a cause.</td>
           </tr>
           <tr>
             <td><code>get_finding_detail</code></td>
-            <td>Full evidence for one finding: latest instance snippet, selector, page URL, rule metadata, and status history.</td>
+            <td>One finding with its current status, latest evidence, and recent status history.</td>
+          </tr>
+          <tr>
+            <td><code>get_finding_evidence</code></td>
+            <td>Pictures of a finding's problem, oldest first, as image content. Look at them before marking a fix done.</td>
           </tr>
           <tr>
             <td><code>update_finding_status</code></td>
-            <td>Transition a finding's status (open, in_progress, resolved, ignored). Ignored findings require an expiration date.</td>
+            <td>Change a finding's status. Needs <code>changed_by</code>, the name of who decided. <code>also_finding_ids</code> applies it to findings with the same cause.</td>
           </tr>
           <tr>
             <td><code>trigger_page_rescan</code></td>
-            <td>Re-scan a single page URL to verify a fix.</td>
+            <td>Queue a scan of one page in the attended browser.</td>
           </tr>
           <tr>
             <td><code>trigger_path_rescan</code></td>
-            <td>Re-scan all pages under a URL path prefix.</td>
+            <td>Queue a scan of every page under a path prefix.</td>
           </tr>
           <tr>
             <td><code>trigger_full_scan</code></td>
-            <td>Trigger a full crawl + scan of the entire site.</td>
+            <td>Queue a full site scan.</td>
+          </tr>
+          <tr>
+            <td><code>cancel_scan_run</code></td>
+            <td>Cancel a queued or running scan. A running scan stops before its next page and keeps the pages it checked.</td>
+          </tr>
+          <tr>
+            <td><code>delete_scan_run</code></td>
+            <td>Delete a finished run whose results are wrong, with <code>deleted_by</code>. The next run is relabelled as if it never happened.</td>
+          </tr>
+          <tr>
+            <td><code>get_compliance_report</code></td>
+            <td>Summarise one site against ADA Title II (WCAG 2.1 A and AA): findings by severity and success criterion, waivers, and deadlines, with a link to the printable report.</td>
+          </tr>
+          <tr>
+            <td><code>list_review_items</code></td>
+            <td>For one run, what axe could not decide, best-practice advisories, keyboard results, checks only a person can make, linked documents, and reported issues.</td>
+          </tr>
+          <tr>
+            <td><code>set_rescan_schedule</code></td>
+            <td>Rescan a site every N days (1 to 365), or pass null to stop.</td>
+          </tr>
+          <tr>
+            <td><code>record_manual_review</code></td>
+            <td>Record what a person found on a manual check, a linked document, or an undecided rule: passes, fails, or not applicable.</td>
+          </tr>
+          <tr>
+            <td><code>report_issue</code></td>
+            <td>Record a problem the scan did not flag, such as a keyboard trap or an untagged PDF. It stays open until marked with <code>update_reported_issue</code>.</td>
+          </tr>
+          <tr>
+            <td><code>update_reported_issue</code></td>
+            <td>Mark a reported issue fixed, not an issue (with a note), or open again.</td>
           </tr>
         </tbody>
       </table>
 
-      <h2>Resource templates</h2>
-      <p>The MCP server also exposes read-only resources via <code>wcag-guide://</code> URIs:</p>
+      <h2>Resources</h2>
+      <p>Read-only resources via <code>wcag-guide://</code> URIs:</p>
       <table class="tool-table">
         <thead>
-          <tr><th>URI template</th><th>Description</th></tr>
+          <tr><th>URI</th><th>Description</th></tr>
         </thead>
         <tbody>
-          <tr>
-            <td><code>wcag-guide://compliance-profiles</code></td>
-            <td>Compliance profile catalog</td>
-          </tr>
-          <tr>
-            <td><code>wcag-guide://targets/{site_key}/{env}/{branch}/summary</code></td>
-            <td>Target remediation summary</td>
-          </tr>
-          <tr>
-            <td><code>wcag-guide://scan-runs/{id}/summary</code></td>
-            <td>Scan run summary</td>
-          </tr>
-          <tr>
-            <td><code>wcag-guide://scan-runs/{id}/hvt-groups?...</code></td>
-            <td>HVT groupings for a run</td>
-          </tr>
-          <tr>
-            <td><code>wcag-guide://findings/{id}</code></td>
-            <td>Finding detail with evidence</td>
-          </tr>
-          <tr>
-            <td><code>wcag-guide://queues/{site_key}/{env}/{branch}?...</code></td>
-            <td>Paginated triage queue</td>
-          </tr>
+          <tr><td><code>wcag-guide://guide</code></td><td>The agent usage guide</td></tr>
+          <tr><td><code>wcag-guide://compliance-profiles</code></td><td>Compliance profile catalog</td></tr>
+          <tr><td><code>wcag-guide://targets/{site_key}/{environment}/{branch}/summary</code></td><td>Target remediation summary</td></tr>
+          <tr><td><code>wcag-guide://scan-runs/{scan_run_id}/summary</code></td><td>Scan run summary</td></tr>
+          <tr><td><code>wcag-guide://scan-runs/{scan_run_id}/hvt-groups?...</code></td><td>HVT groups for a run</td></tr>
+          <tr><td><code>wcag-guide://findings/{finding_id}</code></td><td>Finding detail with evidence</td></tr>
+          <tr><td><code>wcag-guide://queues/{site_key}/{environment}/{branch}?...</code></td><td>Paginated triage queue</td></tr>
         </tbody>
       </table>
 
       <h2>Example agent workflow</h2>
-      <p>A typical AI agent session might look like:</p>
       <ol>
-        <li>Call <code>list_scan_targets</code> to discover registered sites</li>
-        <li>Call <code>trigger_full_scan</code> to start a new scan</li>
-        <li>Poll <code>get_scan_run_summary</code> until the run completes</li>
-        <li>Call <code>get_scan_run_hvt_groups</code> to identify high-impact clusters</li>
-        <li>Call <code>list_triage_queue</code> to see findings sorted by severity</li>
-        <li>Call <code>get_finding_detail</code> for the most critical findings</li>
-        <li>Fix the code, then call <code>trigger_page_rescan</code> to verify</li>
-        <li>Call <code>update_finding_status</code> to mark findings as resolved</li>
+        <li>Call <code>get_usage_guide</code>.</li>
+        <li>Call <code>upsert_scan_target</code> for the site, for example <code>http://localhost:1313</code> as environment <code>dev</code>.</li>
+        <li>Call <code>trigger_full_scan</code>, then poll <code>get_scan_run_summary</code> every 30 to 60 seconds. If <code>attention</code> is set, give the person the live browser link and wait.</li>
+        <li>Check <code>run.outcome</code> before trusting results. <code>pages_missing_styles</code> means contrast results on those pages are wrong.</li>
+        <li>Call <code>get_scan_run_hvt_groups</code> and <code>list_triage_queue</code>, then fix the shared template or stylesheet.</li>
+        <li>Rescan with <code>trigger_page_rescan</code> or <code>trigger_path_rescan</code>. Check <code>get_finding_evidence</code> or run <code>wguide review</code>, and read <code>pages_lost_text</code>.</li>
+        <li>Work through <code>list_review_items</code>. Record problems the scan missed with <code>report_issue</code>.</li>
+        <li>Record decisions with <code>update_finding_status</code> and a <code>changed_by</code> name.</li>
+        <li>Finish with <code>trigger_full_scan</code> and <code>get_compliance_report</code>.</li>
       </ol>
+
+      <h2>Checking fixes by eye</h2>
+      <p>A fix can clear axe and still shrink a control, hide text or break the layout. <code>wguide review</code> sends each before and after picture pair to a separate reviewer that has no tools and a few pairs at a time. It prints one line for each problem that is not plainly fixed, and saves every verdict to disk as it is made. Because the reviewer cannot change anything, a tool-call gate such as pi-guru can stay on. The repo ships this as an agent skill in <a href="https://github.com/jesseslone/wcag-guide/tree/main/skills/wcag-guide-visual-review"><code>skills/wcag-guide-visual-review</code></a>.</p>
+<pre><code>npx wguide review --run &lt;scan_run_id&gt; --batch 5</code></pre>
+      <ul>
+        <li><code>--reviewer pi</code> (default) runs pi with tools off. <code>--reviewer claude</code> runs Claude Code with only the Read tool. Any other value is a command that takes the image paths and the prompt.</li>
+        <li>Verdicts are saved to <code>.wcag-guide/review/&lt;run&gt;/verdicts.jsonl</code> as they are made. Run it again for the next batch.</li>
+      </ul>
     </div>
   </main>
 
   <footer>
     <div class="container">
-      WCAG-Guide &mdash; MIT License &mdash; <a href="https://github.com/jesseslone/wcag-guide">GitHub</a>
+      WCAG-Guide · MIT License · <a href="https://github.com/jesseslone/wcag-guide">GitHub</a>
     </div>
   </footer>
 </body>

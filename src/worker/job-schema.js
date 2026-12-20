@@ -85,9 +85,9 @@ function validateScanOptions(scanOptions, errors) {
 export function getDefaultScannerContext() {
   return {
     engine: "adapter",
-    engine_version: process.env.AXE_CORE_VERSION ?? "4.11.0",
+    engine_version: process.env.AXE_CORE_VERSION ?? "4.14.1",
     browser: "chromium",
-    browser_version: process.env.PLAYWRIGHT_VERSION ?? "1.54.2",
+    browser_version: process.env.PLAYWRIGHT_VERSION ?? "1.66.0",
     viewport: "1440x900",
     user_agent: "wcag-guide/0.1.0",
     fingerprint_version: "fp-v1",
@@ -130,8 +130,8 @@ export function validateWorkerJobPayload(payload) {
   }
 
   if (payload.mode === "page") {
-    if (!Array.isArray(payload.seed_urls) || payload.seed_urls.length !== 1) {
-      errors.push("page mode requires exactly one seed_urls entry");
+    if (!Array.isArray(payload.seed_urls) || payload.seed_urls.length < 1 || payload.seed_urls.length > 100) {
+      errors.push("page mode requires between 1 and 100 seed_urls entries");
     }
   }
 

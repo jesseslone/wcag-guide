@@ -145,14 +145,16 @@ test("worker emits incremental progress snapshots while pages are processed", as
       findings_total: 1,
       new_count: 0,
       resolved_count: 0,
-      persistent_count: 0
+      persistent_count: 0,
+      last_page_url: "https://docs.example.com/docs"
     },
     {
       pages_scanned: 2,
       findings_total: 1,
       new_count: 0,
       resolved_count: 0,
-      persistent_count: 0
+      persistent_count: 0,
+      last_page_url: "https://docs.example.com/docs/guide"
     }
   ]);
 });
@@ -333,4 +335,153 @@ test("worker skips non-html responses before scanning", async () => {
   );
   assert.equal(result.run.state, "completed");
   assert.equal(result.failures.length, 0);
+});
+
+test("a scan lists the pages that loaded without some of their stylesheets", async () => {
+  const job = createFullScanJob({
+    scanTargetId: "550e8400-e29b-41d4-a716-446655440000",
+    scanRunId: "8ed13c1e-798c-4322-8d89-d1e7a44a4b65",
+    scanOptions: { ...scanOptions, path_allowlist: [], path_denylist: [] },
+    seedUrls: ["https://docs.example.com/"]
+  });
+  job.base_url = "https://docs.example.com/";
+  job.allowed_domains = ["docs.example.com"];
+  const pages = {
+    "https://docs.example.com/": { status: 200, html: `<a href="/b">B</a>`, missingStyles: ["http://localhost:1313/css/style.css"] },
+    "https://docs.example.com/b": { status: 200, html: "" }
+  };
+
+  const result = await executeScanJob(job, { fetchPage: async (url) => pages[url], scanner: createStaticScannerAdapter() });
+
+  assert.equal(result.pages.length, 2);
+  assert.deepEqual(result.pages_missing_styles, [
+    { url: "https://docs.example.com/", stylesheets: ["http://localhost:1313/css/style.css"] }
+  ]);
+});
+
+test("a scan photographs each finding once, and photographs where a fixed finding used to be", async () => {
+  const makeJob = () => {
+    const job = createFullScanJob({
+      scanTargetId: "550e8400-e29b-41d4-a716-446655440000",
+      scanRunId: "8ed13c1e-798c-4322-8d89-d1e7a44a4b65",
+      scanOptions: { ...scanOptions, path_allowlist: [], path_denylist: [] },
+      seedUrls: ["https://docs.example.com/"]
+    });
+    job.base_url = "https://docs.example.com/";
+    job.allowed_domains = ["docs.example.com"];
+    return job;
+  };
+  const site = {
+    "https://docs.example.com/": { status: 200, html: `<a href="/b">B</a>` },
+    "https://docs.example.com/b": { status: 200, html: "" }
+  };
+  // The same header problem on both pages (one finding), and a contrast
+  // problem only on /b.
+  const header = { rule_id: "aria-prohibited-attr", selector: "header span", snippet: "<span aria-label=\"search\">" };
+  const contrast = { rule_id: "color-contrast", selector: "p.faint", snippet: "<p class=\"faint\">Dues</p>" };
+  const makeScanner = (violations) => {
+    let current = null;
+    const shots = [];
+    return {
+      shots,
+      sharesFetchSession: true,
+      fetchPage: async (url) => { current = url; return site[url]; },
+      async scanPage({ url }) { return violations[url] ?? []; },
+      async capture({ selector }) {
+        shots.push({ url: current, selector });
+        return selector === "p.faint" && violations === fixedViolations
+          ? { found: false }
+          : { found: true, image: Buffer.from(`jpeg ${selector}`), width: 100, height: 40 };
+      },
+      async visibleText() { return `text of ${current}`; }
+    };
+  };
+  const brokenViolations = {
+    "https://docs.example.com/": [header],
+    "https://docs.example.com/b": [header, contrast]
+  };
+  const fixedViolations = { "https://docs.example.com/": [header], "https://docs.example.com/b": [header] };
+
+  const before = makeScanner(brokenViolations);
+  const first = await executeScanJob(makeJob(), { fetchPage: before.fetchPage, scanner: before });
+
+  assert.equal(first.findings.length, 3);
+  assert.equal(first.evidence.length, 2, "one picture per cause, not per page it appears on");
+  assert.deepEqual(first.evidence.map((e) => [e.rule_id, e.state]).sort(), [
+    ["aria-prohibited-attr", "present"],
+    ["color-contrast", "present"]
+  ]);
+  assert.ok(first.evidence.every((e) => Buffer.isBuffer(e.image) && e.page_url && e.selector && e.cause_key));
+  assert.deepEqual(first.pages.map((p) => p.visible_text), ["text of https://docs.example.com/", "text of https://docs.example.com/b"]);
+
+  const after = makeScanner(fixedViolations);
+  const job = makeJob();
+  job.prior_instances = first.findings.map((f) => ({
+    rule_id: f.rule_id, page_url: f.normalized_url, selector: f.raw_selector,
+    normalized_selector: f.normalized_selector, snippet_hash: f.snippet_hash
+  }));
+  const second = await executeScanJob(job, { fetchPage: after.fetchPage, scanner: after });
+
+  const fixed = second.evidence.filter((e) => e.rule_id === "color-contrast");
+  assert.equal(fixed.length, 1);
+  assert.equal(fixed[0].state, "absent");
+  assert.equal(fixed[0].page_url, "https://docs.example.com/b");
+  assert.equal(fixed[0].image, undefined, "the element is gone, so there is nothing to show");
+  assert.deepEqual(second.evidence.filter((e) => e.rule_id === "aria-prohibited-attr").map((e) => e.state), ["present"]);
+});
+
+test("advisory rules and the keyboard check become review items with their kind, not findings", async () => {
+  const job = createFullScanJob({
+    scanTargetId: "550e8400-e29b-41d4-a716-446655440000",
+    scanRunId: "8ed13c1e-798c-4322-8d89-d1e7a44a4b65",
+    scanOptions: { ...scanOptions, path_allowlist: [], path_denylist: [] },
+    seedUrls: ["https://docs.example.com/"]
+  });
+  job.base_url = "https://docs.example.com/";
+  job.allowed_domains = ["docs.example.com"];
+  const scanner = {
+    sharesFetchSession: true,
+    async scanPage() {
+      return [
+        { rule_id: "heading-order", selector: "h3", snippet: "<h3>", result_type: "advisory", rule_tags: ["best-practice"] },
+        { rule_id: "color-contrast", selector: "p", snippet: "<p>", result_type: "needs_review", rule_tags: ["wcag2aa"] }
+      ];
+    },
+    async keyboardCheck() {
+      return [{ rule_id: "keyboard-unreachable", selector: "div.toggle", snippet: "<div>", result_type: "keyboard", rule_tags: ["wcag2a", "wcag211"] }];
+    }
+  };
+
+  const result = await executeScanJob(job, { fetchPage: async () => ({ status: 200, html: "" }), scanner });
+
+  assert.equal(result.findings.length, 0);
+  assert.deepEqual(result.review_items.map((item) => [item.rule_id, item.kind]).sort(), [
+    ["color-contrast", "undecided"],
+    ["heading-order", "advisory"],
+    ["keyboard-unreachable", "keyboard"]
+  ]);
+});
+
+test("a finding only seen in dark mode is photographed in dark mode", async () => {
+  const job = createFullScanJob({
+    scanTargetId: "550e8400-e29b-41d4-a716-446655440000",
+    scanRunId: "8ed13c1e-798c-4322-8d89-d1e7a44a4b65",
+    scanOptions: { ...scanOptions, path_allowlist: [], path_denylist: [] },
+    seedUrls: ["https://docs.example.com/"]
+  });
+  job.base_url = "https://docs.example.com/";
+  job.allowed_domains = ["docs.example.com"];
+  const calls = [];
+  const scanner = {
+    sharesFetchSession: true,
+    async scanPage() {
+      return [
+        { rule_id: "color-contrast", selector: "a.dark-only", snippet: "<a>", failure_summary: "In dark mode: low contrast" },
+        { rule_id: "image-alt", selector: "img", snippet: "<img>", failure_summary: "No alt" }
+      ];
+    },
+    async capture(options) { calls.push(options); return { found: true, image: Buffer.from("x"), width: 1, height: 1 }; }
+  };
+  await executeScanJob(job, { fetchPage: async () => ({ status: 200, html: "" }), scanner });
+  assert.deepEqual(calls.map((call) => [call.selector, call.colorScheme ?? "light"]).sort(), [["a.dark-only", "dark"], ["img", "light"]]);
 });

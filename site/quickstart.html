@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Quickstart — WCAG-Guide</title>
+  <title>Quickstart | WCAG-Guide</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230e6d66'/%3E%3Cpath d='M18 34c7-2 12-9 14-16 2 7 7 14 14 16-7 2-12 9-14 16-2-7-7-14-14-16Z' fill='%23fffaf1'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -26,7 +26,7 @@
   <main class="page-content">
     <div class="container">
       <h1>Quickstart</h1>
-      <p>Get WCAG-Guide running locally in under five minutes.</p>
+      <p>Get WCAG-Guide running on your machine.</p>
 
       <h2>Prerequisites</h2>
       <ul>
@@ -35,7 +35,7 @@
       </ul>
 
       <h2>Option A: Docker Compose (full stack)</h2>
-      <p>This starts the API server, worker, PostgreSQL database, and a bundled demo site.</p>
+      <p>One command, <code>./scripts/dev/up.sh</code>, brings up the app server, the worker, a PostgreSQL database and a demo site that already has known problems. You need Docker with Compose v2; Node.js 22 is only needed for the command-line tool, or to run the MCP server outside Docker. When it finishes, open <code>http://127.0.0.1:8080/dashboard</code>, which only this machine can reach until you turn sharing on.</p>
 
       <h3>1. Clone and start</h3>
 <pre><code>git clone https://github.com/jesseslone/wcag-guide.git
@@ -43,7 +43,7 @@ cd wcag-guide
 ./scripts/dev/up.sh</code></pre>
 
       <h3>2. Open the dashboard</h3>
-      <p>Navigate to <code>http://127.0.0.1:8080/dashboard</code> in your browser.</p>
+      <p>Go to <code>http://127.0.0.1:8080/dashboard</code>. Ports bind to <code>127.0.0.1</code>, so only this machine can reach it.</p>
 
       <h3>3. Launch your first scan</h3>
       <p>Use the "Add site + start scan" button in the dashboard, or run:</p>
@@ -57,10 +57,14 @@ cd wcag-guide
       "base_url": "http://demo-site:8081"
     }
   }'</code></pre>
-      <p>The worker picks up the job, crawls the demo site with Playwright + axe-core, and writes findings to the database. Refresh the dashboard to see results. Click any page URL to open it in a new tab, or click a selector or code snippet to copy it to your clipboard for pasting into your editor's search.</p>
+      <p>The worker crawls the demo site in a headed Chromium and runs axe-core on each page. While the run is active, click <strong>Live browser</strong> to watch it. Click a page URL to open it, or click a selector or code snippet to copy it.</p>
 
       <h3>4. Scan your own site</h3>
-      <p>Replace the <code>base_url</code> with any publicly accessible URL. Use <code>site_key</code>, <code>environment</code>, and <code>branch</code> to organize your targets.</p>
+      <ul>
+        <li><strong>A public site:</strong> use its address, such as <code>https://www.example.gov</code>. Scans obey <code>robots.txt</code> and pace requests per host. If the site shows a challenge page, the scan pauses and the run says why. Clear it in the live browser and the scan resumes.</li>
+        <li><strong>A local dev server:</strong> use the address you open in your browser, such as <code>http://localhost:1313</code> for <code>hugo server</code>. The worker forwards that port to your machine. Do not use <code>host.docker.internal</code>: the CSS and images would fail to load.</li>
+      </ul>
+      <p>Use <code>site_key</code>, <code>environment</code>, and <code>branch</code> to keep targets apart, for example the public site as <code>production</code> and a local copy as <code>dev</code>.</p>
 
       <h3>5. Stop the stack</h3>
 <pre><code># Stops containers but keeps your scan data
@@ -69,8 +73,20 @@ cd wcag-guide
 # Removes everything including the database volume
 ./scripts/dev/down.sh --purge</code></pre>
 
+      <h2>Headless mode</h2>
+      <p>For CI and smoke tests you can run the worker with no display and no live view, <code>./scripts/dev/up.sh --headless</code>. A headless worker only scans local addresses (localhost, private IP ranges, and <code>.test/.local/.internal</code> names), because bot protection flags headless browsers, so public sites need the default attended worker where a person can see what is happening and help when needed.</p>
+
+      <h2>Sharing a scan with colleagues</h2>
+<pre><code>./scripts/dev/up.sh --share</code></pre>
+      <p>Run <code>./scripts/dev/up.sh --share</code> to open a second entrance on port 8443 of this machine. Click Invite in the dashboard and send your colleague the link plus the six-digit PIN it prints. Everyone who joins can start scans, change findings and drive the live browser; there are no separate accounts. The certificate is self-signed unless you set <code>SHARE_CERT</code> and <code>SHARE_KEY</code>, and set <code>SHARE_URL</code> if colleagues reach this machine under another name.</p>
+      <ul>
+        <li>Invites expire after 24 hours and sessions after 12 hours.</li>
+        <li>Five wrong PINs lock that client out for 15 minutes.</li>
+        <li><code>http://127.0.0.1:8080</code> on this machine still needs no login.</li>
+      </ul>
+
       <h2>Option B: CLI + MCP server</h2>
-      <p>If you want to use WCAG-Guide with an AI agent (Claude Code, OpenCode, etc.), start the MCP server from the repo root:</p>
+      <p>To use WCAG-Guide with an AI agent (Claude Code, OpenCode, etc.), start the MCP server from the repo root:</p>
 
 <pre><code># From the cloned repo (no global install required)
 node bin/wguide.js mcp
@@ -81,16 +97,29 @@ wguide mcp
 # Or, once published to npm
 npx wcag-guide mcp</code></pre>
 
-      <p>The MCP server connects via stdio and requires Docker to be running. It auto-bootstraps the Docker Compose stack if not already running. See the <a href="mcp.html">MCP page</a> for client configuration.</p>
+      <p>The MCP server uses stdio and needs Docker running. It starts the Docker Compose stack if it is not already up. See the <a href="mcp.html">MCP page</a> for client configuration.</p>
 
       <h2>Configuration</h2>
-      <p>Environment variables control the CLI behavior:</p>
+      <p>CLI settings:</p>
       <table class="tool-table">
         <thead><tr><th>Variable</th><th>Default</th><th>Description</th></tr></thead>
         <tbody>
           <tr><td><code>WGUIDE_BOOTSTRAP</code></td><td><code>auto</code></td><td>Bootstrap mode: <code>auto</code>, <code>always</code>, or <code>never</code></td></tr>
-          <tr><td><code>WGUIDE_APP_BASE_URL</code></td><td><code>http://127.0.0.1:8080</code></td><td>Base URL for the API server</td></tr>
-          <tr><td><code>WGUIDE_WAIT_SECONDS</code></td><td><code>90</code></td><td>Seconds to wait for the API server health check</td></tr>
+          <tr><td><code>WGUIDE_APP_BASE_URL</code></td><td><code>http://127.0.0.1:8080</code></td><td>Base URL for the app server</td></tr>
+          <tr><td><code>WGUIDE_WAIT_SECONDS</code></td><td><code>90</code></td><td>Seconds to wait for the app server health check</td></tr>
+        </tbody>
+      </table>
+      <p>Stack settings, passed through <code>docker-compose.yml</code>:</p>
+      <table class="tool-table">
+        <thead><tr><th>Variable</th><th>Default</th><th>Description</th></tr></thead>
+        <tbody>
+          <tr><td><code>WORKER_MODE</code></td><td><code>attended</code></td><td><code>headless</code> runs without a display or live view</td></tr>
+          <tr><td><code>WORKER_MIN_REQUEST_INTERVAL_MS</code></td><td><code>1000</code></td><td>Minimum gap between requests to one host</td></tr>
+          <tr><td><code>WORKER_MAX_BACKOFF_MS</code></td><td><code>120000</code></td><td>Longest backoff after a throttle response</td></tr>
+          <tr><td><code>WORKER_MAX_CONSECUTIVE_THROTTLES</code></td><td><code>4</code></td><td>Throttles in a row before the crawl stops and keeps partial results</td></tr>
+          <tr><td><code>WORKER_RESPECT_ROBOTS</code></td><td><code>true</code></td><td>Skip paths <code>robots.txt</code> disallows and honor <code>Crawl-delay</code></td></tr>
+          <tr><td><code>REPORT_TIMEZONE</code></td><td><code>UTC</code></td><td>Time zone for report dates and the deadline countdown, such as <code>America/Chicago</code></td></tr>
+          <tr><td><code>APP_PORT</code>, <code>SHARE_PORT</code>, <code>DB_PORT</code>, <code>DEMO_SITE_PORT</code></td><td><code>8080</code>, <code>8443</code>, <code>5432</code>, <code>8081</code></td><td>Move a published port</td></tr>
         </tbody>
       </table>
     </div>
@@ -98,7 +127,7 @@ npx wcag-guide mcp</code></pre>
 
   <footer>
     <div class="container">
-      WCAG-Guide &mdash; MIT License &mdash; <a href="https://github.com/jesseslone/wcag-guide">GitHub</a>
+      WCAG-Guide · MIT License · <a href="https://github.com/jesseslone/wcag-guide">GitHub</a>
     </div>
   </footer>
 </body>

@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import {
   buildFindingFingerprint,
   normalizePageTemplate,
-  normalizeSelector
+  normalizeSelector,
+  normalizeSnippet
 } from "../src/shared/fingerprint.js";
 
 test("normalizes dynamic path segments to page template", () => {
@@ -41,4 +42,18 @@ test("fingerprint is deterministic across equivalent volatile selectors", () => 
   assert.equal(a.fingerprint, b.fingerprint);
   assert.equal(a.fingerprintVersion, "fp-v1");
   assert.equal(a.normalizationVersion, "norm-v1");
+});
+
+test("a rendered diagram keeps one fingerprint though its size and generated id change between renders", () => {
+  const render = (id, w, h) => buildFindingFingerprint({
+    ruleId: "svg-img-alt",
+    pageUrl: "https://example.org/about/",
+    domSelector: `#mermaid-${id}`,
+    htmlSnippet: `<svg aria-roledescription="flowchart-v2" role="img" viewBox="0 0 ${w} ${h}" style="max-width: ${w}px;" width="100%" id="mermaid-${id}">`
+  }).fingerprint;
+  assert.equal(render("1734567890123", 812.5, 433), render("1734567999999", 798.25, 440));
+});
+
+test("snippets other than svg normalize as before, so existing fingerprints stay put", () => {
+  assert.equal(normalizeSnippet('<img src="a.png"   width="40">'), '<img src="a.png" width="40">');
 });

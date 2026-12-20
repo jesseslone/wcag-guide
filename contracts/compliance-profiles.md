@@ -13,7 +13,8 @@ This artifact defines the compliance profiles that scanner, API, UI, and MCP wor
 
 ### 1. `title_ii_2026`
 - Default: `true`
-- Purpose: Title II April 24, 2026 baseline
+- Purpose: ADA Title II baseline (WCAG 2.1 Level AA). DOJ's interim final rule of April 20, 2026 (Federal Register document 2026-07663) set compliance dates of April 26, 2027 for public entities with a population of 50,000 or more, and April 26, 2028 for smaller entities and special district governments.
+- The profile id keeps its original `2026` suffix because stored scan runs reference it.
 - Standard target: `WCAG 2.1 AA`
 - Required axe tag set:
   - `wcag2a`

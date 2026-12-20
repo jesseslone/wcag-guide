@@ -98,12 +98,12 @@ test("HTTP service client reuses API validation and audit paths", async () => {
       status: "in_progress",
       note: "HTTP MCP bridge validation"
     },
-    { changedBy: "mcp" }
+    { changedBy: "Dana Lee" }
   );
-  assert.equal(updated.status_history[0].changed_by, "mcp");
+  assert.equal(updated.status_history[0].changed_by, "Dana Lee");
 
   const finding = await client.getFinding("44444444-4444-4444-8444-444444444443");
-  assert.equal(finding.status_history[0].changed_by, "mcp");
+  assert.equal(finding.status_history[0].changed_by, "Dana Lee");
 });
 
 test("HTTP service client retries local host aliases when loopback is unreachable", async () => {

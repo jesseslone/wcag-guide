@@ -1,3 +1,5 @@
+import { THROTTLE_STATUSES, ThrottledError, parseRetryAfter } from "./politeness.js";
+
 function parseViewport(viewport = "1440x900") {
   const match = /^(\d+)x(\d+)$/.exec(viewport);
   if (!match) {
@@ -10,27 +12,68 @@ function parseViewport(viewport = "1440x900") {
   };
 }
 
-export function mapAxeResultsToRawFindings(results = {}) {
+// Elements per rule per page kept from axe's undecided results. One gradient
+// background can leave hundreds; a person needs examples, not all of them.
+export const REVIEW_ITEMS_PER_RULE = 20;
+
+function mapNode(violation, node) {
+  return {
+    rule_id: violation.id,
+    severity: violation.impact ?? "moderate",
+    selector: Array.isArray(node.target) ? node.target.join(" ") : "",
+    snippet: node.html ?? "",
+    summary: node.failureSummary ?? violation.description ?? violation.help ?? "",
+    failure_summary: node.failureSummary ?? "",
+    rule_help: violation.help ?? "",
+    rule_description: violation.description ?? "",
+    rule_help_url: violation.helpUrl ?? "",
+    rule_tags: Array.isArray(violation.tags) ? [...violation.tags] : []
+  };
+}
+
+// Violations become findings. Results axe could not decide ("incomplete")
+// come back with result_type needs_review, for a person to check. When
+// requiredTags is given, a violation of a rule outside it (axe's
+// best-practice rules: heading order, landmarks, skip links) comes back as
+// advisory: worth fixing, but not a WCAG failure.
+export function mapAxeResultsToRawFindings(results = {}, { requiredTags = null } = {}) {
   const findings = [];
+  const required = Array.isArray(requiredTags) && requiredTags.length > 0 ? new Set(requiredTags) : null;
+
+  for (const incomplete of results.incomplete ?? []) {
+    for (const node of (incomplete.nodes ?? []).slice(0, REVIEW_ITEMS_PER_RULE)) {
+      findings.push({ ...mapNode(incomplete, node), result_type: "needs_review" });
+    }
+  }
 
   for (const violation of results.violations ?? []) {
+    const advisory = required != null && !(violation.tags ?? []).some((tag) => required.has(tag));
+    if (advisory) {
+      for (const node of (violation.nodes ?? []).slice(0, REVIEW_ITEMS_PER_RULE)) {
+        findings.push({ ...mapNode(violation, node), result_type: "advisory" });
+      }
+      continue;
+    }
     for (const node of violation.nodes ?? []) {
-      findings.push({
-        rule_id: violation.id,
-        severity: violation.impact ?? "moderate",
-        selector: Array.isArray(node.target) ? node.target.join(" ") : "",
-        snippet: node.html ?? "",
-        summary: node.failureSummary ?? violation.description ?? violation.help ?? "",
-        failure_summary: node.failureSummary ?? "",
-        rule_help: violation.help ?? "",
-        rule_description: violation.description ?? "",
-        rule_help_url: violation.helpUrl ?? "",
-        rule_tags: Array.isArray(violation.tags) ? [...violation.tags] : []
-      });
+      findings.push(mapNode(violation, node));
     }
   }
 
   return findings;
+}
+
+
+// The tags axe runs with for a profile. A required profile also runs axe's
+// best-practice rules; what only those rules find comes back advisory.
+export function axeRunFor(profile, fallbackTags = null) {
+  const tags = Array.isArray(profile?.axe_tags) && profile.axe_tags.length > 0 ? profile.axe_tags : fallbackTags;
+  if (!Array.isArray(tags) || tags.length === 0) {
+    return { tags: null, requiredTags: null };
+  }
+  if (profile?.advisory || tags.includes("best-practice")) {
+    return { tags, requiredTags: null };
+  }
+  return { tags: [...tags, "best-practice"], requiredTags: tags };
 }
 
 async function defaultLoadModules() {
@@ -87,17 +130,18 @@ export function createPlaywrightAxeScannerAdapter(options = {}) {
       const page = await context.newPage();
 
       try {
-        await page.goto(url, {
+        const response = await page.goto(url, {
           waitUntil: options.waitUntil ?? "networkidle",
           timeout: options.timeoutMs ?? 30000
         });
+        if (response != null && THROTTLE_STATUSES.has(response.status())) {
+          throw new ThrottledError(url, response.status(), parseRetryAfter(await response.headerValue("retry-after")));
+        }
 
         let builder = new AxeBuilder({ page });
-        const requestedTags = Array.isArray(job?.compliance_profile?.axe_tags) && job.compliance_profile.axe_tags.length > 0
-          ? job.compliance_profile.axe_tags
-          : options.tags;
-        if (typeof builder.withTags === "function" && Array.isArray(requestedTags) && requestedTags.length > 0) {
-          builder = builder.withTags(requestedTags);
+        const run = axeRunFor(job?.compliance_profile, options.tags);
+        if (typeof builder.withTags === "function" && run.tags) {
+          builder = builder.withTags(run.tags);
         }
         if (
           typeof builder.disableRules === "function"
@@ -108,7 +152,7 @@ export function createPlaywrightAxeScannerAdapter(options = {}) {
         }
 
         const results = await builder.analyze();
-        return mapAxeResultsToRawFindings(results);
+        return mapAxeResultsToRawFindings(results, { requiredTags: run.requiredTags });
       } finally {
         await page.close();
         await context.close();

@@ -5,8 +5,8 @@ WORKDIR /workspace
 # Keep scanner/browser versions explicit for reproducible runs.
 ENV SCANNER_VIEWPORT=1440x900
 ENV SCANNER_USER_AGENT=wcag-guide-worker/0.1.0
-ENV PLAYWRIGHT_VERSION=1.54.2
-ENV AXE_CORE_VERSION=4.11.0
+ENV PLAYWRIGHT_VERSION=1.66.0
+ENV AXE_CORE_VERSION=4.14.1
 
 # --- Custom CA certificates (enterprise environments) ---
 # Drop PEM bundles into certs/ and they will be trusted by Node, Playwright, and Chromium.
@@ -22,6 +22,11 @@ RUN npm install --no-fund --no-audit
 
 # Install Playwright Chromium + OS deps for axe-core scanning.
 RUN npx playwright install --with-deps chromium
+
+# Virtual display + noVNC for attended scans (live browser in the dashboard).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends xvfb x11vnc novnc python3-websockify \
+    && rm -rf /var/lib/apt/lists/*
 
 COPY . .
 

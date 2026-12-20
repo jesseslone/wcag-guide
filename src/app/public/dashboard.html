@@ -16,7 +16,14 @@
     <script type="module" src="/dashboard.js"></script>
   </head>
   <body>
+    <a class="skip-link" href="#main" data-action="skip-to-main">Skip to main content</a>
     <div id="app"></div>
+    <section id="live-embed" class="live-embed" aria-labelledby="live-embed-title" hidden>
+      <h2 id="live-embed-title">Live browser</h2>
+      <p class="hint">The scanner's own browser. Watch the scan, and clear any site check it pauses on.</p>
+      <iframe title="Live view of the scanner's browser"></iframe>
+    </section>
+    <div id="announcer" class="visually-hidden" role="status" aria-live="polite"></div>
     <noscript>This dashboard requires JavaScript.</noscript>
   </body>
 </html>

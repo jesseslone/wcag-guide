@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 
 import { ApiError } from "../app/errors.js";
@@ -12,6 +13,15 @@ import {
   parseResourceUri
 } from "./resources.js";
 import { resourceTemplates, toolContractByName, toolContracts } from "./catalog.js";
+
+const GUIDE_URI = "wcag-guide://guide";
+let guideText = null;
+// The agent guide ships as docs/agent-guide.md, one file for the tool, the
+// resource and anyone reading the repository.
+function usageGuide() {
+  guideText ??= readFileSync(new URL("../../docs/agent-guide.md", import.meta.url), "utf8");
+  return guideText;
+}
 
 const defaultPageLimit = 25;
 const maxPageLimit = 100;
@@ -291,6 +301,10 @@ function mapTriageItem(finding) {
   if (finding.diff_status) {
     item.diff_status = finding.diff_status;
   }
+  if (finding.rule_metadata?.wcag) {
+    item.wcag_criteria = finding.rule_metadata.wcag.criteria.map((criterion) => criterion.id);
+    item.title_ii_required = finding.rule_metadata.wcag.title_ii_required;
+  }
 
   return item;
 }
@@ -525,9 +539,12 @@ function compactScanOptions(scanOptions) {
   };
 }
 
-function compactRunSummary(run) {
+// The API gives the live browser as a path on the app; an agent needs a URL
+// it can hand to a person, so resolve it against the dashboard's origin.
+function compactRunSummary(run, dashboardUrl) {
   return {
     ...run,
+    ...(run.live_browser_url ? { live_browser_url: new URL(run.live_browser_url, dashboardUrl).toString() } : {}),
     scan_options: compactScanOptions(run.scan_options)
   };
 }
@@ -595,6 +612,14 @@ export class SiteUaMcpAdapter {
     const seenFindings = new Set();
 
     resources.push({
+      uri: GUIDE_URI,
+      name: "usage-guide",
+      title: "Usage Guide",
+      description: "How to use these tools: scan, check, fix, rescan, record, report.",
+      mimeType: "text/markdown"
+    });
+
+    resources.push({
       uri: buildComplianceProfilesUri(),
       name: "compliance-profiles",
       title: "Compliance Profiles",
@@ -636,7 +661,7 @@ export class SiteUaMcpAdapter {
 
       const findings = await this.service.listAllRunFindings(run.id, {
         sort_by: "severity",
-        sort_order: "asc"
+        sort_order: "desc"
       });
       for (const finding of findings.slice(0, 3)) {
         if (seenFindings.has(finding.id)) {
@@ -699,6 +724,27 @@ export class SiteUaMcpAdapter {
         return this.triggerPathRescan(args);
       case "trigger_full_scan":
         return this.triggerFullScan(args);
+      case "cancel_scan_run":
+        return this.cancelScanRun(args);
+      case "delete_scan_run":
+        return this.deleteScanRun(args);
+      case "get_finding_evidence":
+        return this.getFindingEvidence(args);
+      case "get_usage_guide":
+        assertAllowedKeys(ensureObject(args ?? {}), new Set(), "arguments");
+        return { guide: usageGuide() };
+      case "get_compliance_report":
+        return this.getComplianceReport(args);
+      case "list_review_items":
+        return this.listReviewItems(args);
+      case "set_rescan_schedule":
+        return this.service.setRescanSchedule(ensureObject(args));
+      case "record_manual_review":
+        return this.service.setManualReview(ensureObject(args));
+      case "report_issue":
+        return this.service.reportIssue(ensureObject(args));
+      case "update_reported_issue":
+        return this.service.updateReportedIssue(ensureObject(args));
       default:
         throw new McpError({
           jsonRpcCode: -32601,
@@ -722,7 +768,7 @@ export class SiteUaMcpAdapter {
       generated_at: this.generatedAt(),
       dashboard_url: this.dashboardUrl,
       scan_target: scanTarget,
-      ...(latestRun ? { latest_completed_run: compactRunSummary(latestRun) } : {}),
+      ...(latestRun ? { latest_completed_run: compactRunSummary(latestRun, this.dashboardUrl) } : {}),
       open_counts: buildCounts(findings),
       top_rules: buildTopRules(triageFindings),
       top_pages: buildTopPages(triageFindings),
@@ -800,7 +846,7 @@ export class SiteUaMcpAdapter {
         rule_id: filters.rule_id,
         path_prefix: filters.path_prefix,
         sort_by: "severity",
-        sort_order: "asc"
+        sort_order: "desc"
       })
       : [];
     const scope = JSON.stringify({
@@ -825,9 +871,20 @@ export class SiteUaMcpAdapter {
       }
     );
 
+    // A newer scan still going means this list may be out of date.
+    const inFlight = runs.find((run) => (run.state === "queued" || run.state === "running")
+      && run.id !== activeRun?.id);
+
     return {
       generated_at: this.generatedAt(),
       scan_target: scanTarget,
+      ...(inFlight ? {
+        scan_in_progress: {
+          id: inFlight.id,
+          state: inFlight.state,
+          note: "This list is from the last finished scan. A newer scan is still going; list again when it completes."
+        }
+      } : {}),
       applied_filters: {
         site_key: filters.site_key,
         environment: filters.environment,
@@ -854,7 +911,7 @@ export class SiteUaMcpAdapter {
       this.service.getScanRun(scanRunId),
       this.service.listAllRunFindings(scanRunId, {
         sort_by: "severity",
-        sort_order: "asc"
+        sort_order: "desc"
       }),
       this.service.listRunHvtGroups(scanRunId, {
         group_level: groupLevel,
@@ -863,14 +920,26 @@ export class SiteUaMcpAdapter {
       })
     ]);
 
+    // What the run found, apart from what it found fixed: a fixed finding is
+    // no longer on the page, so it is not a top rule or a sample.
+    const found = findings.filter((finding) => finding.diff_status !== "resolved");
+    const fixedCounts = new Map();
+    for (const finding of findings) {
+      if (finding.diff_status === "resolved") {
+        fixedCounts.set(finding.rule_id, (fixedCounts.get(finding.rule_id) ?? 0) + 1);
+      }
+    }
+
     return {
       generated_at: this.generatedAt(),
       dashboard_url: this.dashboardUrl,
-      run: compactRunSummary(run),
-      top_rules: buildTopRules(findings),
-      top_pages: buildTopPages(findings),
+      run: compactRunSummary(run, this.dashboardUrl),
+      top_rules: buildTopRules(found),
+      top_pages: buildTopPages(found),
+      fixed_rules: [...fixedCounts].map(([rule_id, count]) => ({ rule_id, count }))
+        .sort((left, right) => right.count - left.count || left.rule_id.localeCompare(right.rule_id)),
       hvt_summary: buildHvtSummary(hvtGroups, groupLevel, 5),
-      sample_findings: findings.slice(0, 10).map(mapTriageItem)
+      sample_findings: found.slice(0, 10).map(mapTriageItem)
     };
   }
 
@@ -892,6 +961,14 @@ export class SiteUaMcpAdapter {
     };
   }
 
+  async getFindingEvidence(args) {
+    const value = ensureObject(args);
+    assertAllowedKeys(value, new Set(["finding_id"]), "arguments");
+    const findingId = requireString(value.finding_id, "finding_id", { format: "uuid" });
+    const shots = await this.service.getFindingEvidence(findingId);
+    return { generated_at: this.generatedAt(), finding_id: findingId, shots };
+  }
+
   async getFindingDetail(args) {
     const value = ensureObject(args);
     assertAllowedKeys(value, new Set(["finding_id"]), "arguments");
@@ -907,8 +984,13 @@ export class SiteUaMcpAdapter {
 
   async updateFindingStatus(args) {
     const value = ensureObject(args);
-    assertAllowedKeys(value, new Set(["finding_id", "status", "note", "ignore_expires_at"]), "arguments");
+    assertAllowedKeys(value, new Set(["finding_id", "also_finding_ids", "status", "note", "ignore_expires_at", "false_positive", "changed_by"]), "arguments");
     const findingId = requireString(value.finding_id, "finding_id", { format: "uuid" });
+    if (value.also_finding_ids !== undefined && (!Array.isArray(value.also_finding_ids) || value.also_finding_ids.length > 200)) {
+      throw new McpError({ jsonRpcCode: -32602, errorCode: "bad_request", message: "also_finding_ids must be a list of at most 200 finding ids" });
+    }
+    const alsoIds = [...new Set((value.also_finding_ids ?? []).map((id, index) => requireString(id, `also_finding_ids[${index}]`, { format: "uuid" })))]
+      .filter((id) => id !== findingId);
     const status = optionalEnum(value.status, "status", findingStatuses);
     if (!status) {
       throw new McpError({
@@ -922,20 +1004,64 @@ export class SiteUaMcpAdapter {
     const ignoreExpiresAt = optionalString(value.ignore_expires_at, "ignore_expires_at", {
       format: "date-time"
     });
-    const updated = await this.service.updateFindingStatus(
-      findingId,
-      {
-        status,
-        ...(note !== undefined ? { note } : {}),
-        ...(ignoreExpiresAt !== undefined ? { ignore_expires_at: ignoreExpiresAt } : {})
-      },
-      { changedBy: "mcp" }
-    );
+    const change = {
+      status,
+      ...(note !== undefined ? { note } : {}),
+      ...(ignoreExpiresAt !== undefined ? { ignore_expires_at: ignoreExpiresAt } : {}),
+      ...(value.false_positive === true ? { false_positive: true } : {})
+    };
+    const by = { changedBy: optionalString(value.changed_by, "changed_by", { maxLength: 120 })?.trim() };
+    // Every finding must exist before any changes, so a wrong id changes nothing.
+    await Promise.all([findingId, ...alsoIds].map((id) => this.service.getFinding(id)));
+    const updated = await this.service.updateFindingStatus(findingId, change, by);
+    for (const id of alsoIds) {
+      await this.service.updateFindingStatus(id, change, by);
+    }
 
     return {
       generated_at: this.generatedAt(),
       finding: mapFindingDetail(updated.finding),
-      latest_status_event: mapStatusEvent(updated.status_history[0])
+      latest_status_event: mapStatusEvent(updated.status_history[0]),
+      ...(alsoIds.length > 0 ? { also_updated: alsoIds } : {})
+    };
+  }
+
+  async listReviewItems(args) {
+    const value = ensureObject(args);
+    assertAllowedKeys(value, new Set(["scan_run_id"]), "arguments");
+    const [review, documents] = await Promise.all([
+      this.service.listRunReviewItems(value.scan_run_id),
+      this.service.listRunDocuments(value.scan_run_id)
+    ]);
+    return { ...review, documents: documents.items };
+  }
+
+  async getComplianceReport(args) {
+    const value = ensureObject(args);
+    assertAllowedKeys(value, new Set(["site_key", "environment", "branch"]), "arguments");
+    const identity = normalizeScanTargetIdentity(value);
+    const report = await this.service.complianceReport(identity);
+    const reportUrl = new URL("/reports/compliance", this.dashboardUrl);
+    reportUrl.search = new URLSearchParams({ ...identity, format: "html" }).toString();
+    return { ...report, generated_at: this.generatedAt(), report_url: reportUrl.toString() };
+  }
+
+  async deleteScanRun(args) {
+    const value = ensureObject(args);
+    assertAllowedKeys(value, new Set(["scan_run_id", "deleted_by"]), "arguments");
+    const scanRunId = requireString(value.scan_run_id, "scan_run_id", { format: "uuid" });
+    await this.service.deleteScanRun(scanRunId, optionalString(value.deleted_by, "deleted_by", { maxLength: 120 }));
+    return { generated_at: this.generatedAt(), deleted_scan_run_id: scanRunId };
+  }
+
+  async cancelScanRun(args) {
+    const value = ensureObject(args);
+    assertAllowedKeys(value, new Set(["scan_run_id"]), "arguments");
+    const scanRunId = requireString(value.scan_run_id, "scan_run_id", { format: "uuid" });
+    const { run } = await this.service.cancelScanRun(scanRunId);
+    return {
+      generated_at: this.generatedAt(),
+      run: compactRunSummary(run, this.dashboardUrl)
     };
   }
 
@@ -965,7 +1091,7 @@ export class SiteUaMcpAdapter {
       generated_at: this.generatedAt(),
       dashboard_url: this.dashboardUrl,
       run: {
-        ...compactRunSummary(created.run)
+        ...compactRunSummary(created.run, this.dashboardUrl)
       }
     };
   }
@@ -996,7 +1122,7 @@ export class SiteUaMcpAdapter {
       generated_at: this.generatedAt(),
       dashboard_url: this.dashboardUrl,
       run: {
-        ...compactRunSummary(created.run)
+        ...compactRunSummary(created.run, this.dashboardUrl)
       }
     };
   }
@@ -1047,12 +1173,15 @@ export class SiteUaMcpAdapter {
       generated_at: this.generatedAt(),
       dashboard_url: this.dashboardUrl,
       run: {
-        ...compactRunSummary(created.run)
+        ...compactRunSummary(created.run, this.dashboardUrl)
       }
     };
   }
 
   async readResource(uri) {
+    if (uri === GUIDE_URI) {
+      return { contents: [{ uri, mimeType: "text/markdown", text: usageGuide() }] };
+    }
     const parsed = parseResourceUri(uri);
     if (parsed.error) {
       throw new McpError({
@@ -1096,6 +1225,9 @@ export class SiteUaMcpAdapter {
   }
 
   toolResult(name, payload) {
+    if (name === "get_finding_evidence") {
+      return this.evidenceResult(name, payload);
+    }
     return {
       structuredContent: payload,
       content: [
@@ -1108,6 +1240,27 @@ export class SiteUaMcpAdapter {
         toolName: name
       }
     };
+  }
+
+  // Each picture goes out as image content, after a line saying what it
+  // shows, so an agent that can see reads them in order.
+  async evidenceResult(name, payload) {
+    const content = [{ type: "text", text: JSON.stringify(payload, null, 2) }];
+    for (const shot of payload.shots) {
+      const when = `Scan run ${shot.scan_run_id}, ${shot.page_url}, element ${shot.selector}`;
+      if (shot.state === "absent") {
+        content.push({ type: "text", text: `${when}: the element is no longer on the page.` });
+        continue;
+      }
+      const image = shot.has_image ? await this.service.getEvidenceImage(shot.id) : null;
+      if (image == null) {
+        content.push({ type: "text", text: `${when}: found, but no picture was taken.` });
+        continue;
+      }
+      content.push({ type: "text", text: `${when}: the problem as found.` });
+      content.push({ type: "image", mimeType: "image/jpeg", data: Buffer.from(image).toString("base64") });
+    }
+    return { structuredContent: payload, content, _meta: { toolName: name } };
   }
 
   toolErrorResult(name, error) {
