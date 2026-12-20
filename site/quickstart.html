@@ -73,6 +73,11 @@ cd wcag-guide
 # Removes everything including the database volume
 ./scripts/dev/down.sh --purge</code></pre>
 
+      <h2>Upgrading</h2>
+<pre><code>git pull
+./scripts/dev/up.sh</code></pre>
+      <p>The app updates its database by itself when it starts, however you start it, and keeps your scan data. If an update fails, the dashboard and API say which migration and to run <code>./scripts/db/migrate.sh</code>, and the worker waits instead of scanning. Read the Breaking section of the <a href="https://github.com/jesseslone/wcag-guide/blob/main/CHANGELOG.md">changelog</a> before upgrading.</p>
+
       <h2>Headless mode</h2>
       <p>For CI and smoke tests you can run the worker with no display and no live view, <code>./scripts/dev/up.sh --headless</code>. A headless worker only scans local addresses (localhost, private IP ranges, and <code>.test/.local/.internal</code> names), because bot protection flags headless browsers, so public sites need the default attended worker where a person can see what is happening and help when needed.</p>
 

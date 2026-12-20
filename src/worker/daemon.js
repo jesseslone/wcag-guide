@@ -3,6 +3,7 @@ import { closePool, pool, withTransaction } from "../db.js";
 import { workerPollIntervalMs } from "../config.js";
 import { executeScanJob } from "./index.js";
 import { createScanRuntime } from "./runtime.js";
+import { migrationMessage, pendingMigrations } from "../shared/migration-check.js";
 import { resolveScannerContext } from "./scanner-context.js";
 import { politenessFromEnv } from "./politeness.js";
 import { createLocalhostForwarder } from "./localhost-forward.js";
@@ -147,6 +148,20 @@ const runtime = await createScanRuntime(process.env, {
 });
 const scanner = runtime.scanner;
 console.log(`worker started in ${runtime.mode} mode`);
+// An old database would fail mid-scan, so wait while the app updates it.
+// Only if that takes over a minute does the worker say what to run.
+for (let waited = 0, told = null; ; waited += 5000) {
+  const pending = await pendingMigrations(pool);
+  if (pending.length === 0) break;
+  const message = migrationMessage(pending);
+  if (waited === 0) console.log("Waiting for the app to update the database.");
+  if (waited >= 60000 && message !== told) {
+    console.error(`${message} The worker will start taking scans once it is done.`);
+    told = message;
+  }
+  await sleep(5000);
+}
+
 await failInterruptedRuns(pool);
 
 for (const signal of ["SIGINT", "SIGTERM"]) {

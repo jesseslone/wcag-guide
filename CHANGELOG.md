@@ -7,7 +7,7 @@
 - An ignore needs a reason of at least 15 characters.
 - A full scan of an address another target already uses answers 409 `same_site` unless the request sets `new_target: true`.
 - Headless scans refuse public sites. Scan those in the attended (headed) browser.
-- Database migrations 0012 to 0024. Run `./scripts/db/migrate.sh` before starting the new version.
+- Database migrations 0012 to 0024. The app applies them itself at startup. If one fails, the app answers 503 `database_not_migrated` naming what to run, and the worker waits.
 
 ### Added
 - Attended scans, now the default: a headed browser on a virtual display, watched and driven from the dashboard over noVNC.

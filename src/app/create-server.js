@@ -314,10 +314,21 @@ export function createServer({
   shareUrl = null,
   requireSession = false,
   tls = null,
+  unavailable = () => null,
   ...options
 }) {
   const handler = createRequestHandler(options);
   const listener = async (request, response) => {
+    const reason = unavailable();
+    if (reason) {
+      if ((request.url ?? "").startsWith("/dashboard")) {
+        response.writeHead(503, { "content-type": "text/html; charset=utf-8" });
+        response.end(`<!doctype html><html lang="en"><head><title>WCAG-Guide needs a database update</title></head><body><main><h1>WCAG-Guide needs a database update</h1><p>${reason.replaceAll("&", "&amp;").replaceAll("<", "&lt;")}</p></main></body></html>`);
+      } else {
+        sendError(response, 503, "database_not_migrated", reason);
+      }
+      return;
+    }
     if (access && await handleSharingRoute(request, response, { access, shareUrl, requireSession })) {
       return;
     }

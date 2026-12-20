@@ -5,6 +5,7 @@ import { createAccessControl } from "./sharing.js";
 import { loadOrCreateShareCertificate } from "./share-certificate.js";
 import { PgRepository } from "./repositories/pg.js";
 import { BackendService } from "./service.js";
+import { applyMigrations, migrationMessage, pendingMigrations } from "../shared/migration-check.js";
 
 const repository = new PgRepository({ pool, withTransaction });
 const service = new BackendService({
@@ -12,6 +13,31 @@ const service = new BackendService({
   scanOptionsDefaults: defaultScanOptions,
   scannerContext
 });
+
+// Bring the database up to date before serving. If that fails, answer each
+// request with what to run, and check again every 10 seconds so a manual
+// migrate needs no restart.
+let unavailableReason = null;
+try {
+  const applied = await applyMigrations(pool);
+  if (applied.length > 0) console.log(`Database updated: ${applied.join(", ")}`);
+} catch (error) {
+  console.error(error.message);
+}
+async function checkMigrations() {
+  try {
+    const pending = await pendingMigrations(pool);
+    const next = pending.length > 0 ? migrationMessage(pending) : null;
+    if (next && next !== unavailableReason) console.error(next);
+    if (!next && unavailableReason) console.log("Database is up to date; serving requests.");
+    unavailableReason = next;
+  } catch (error) {
+    console.error(`Could not check database migrations: ${error.message}`);
+  }
+}
+await checkMigrations();
+setInterval(() => { if (unavailableReason) checkMigrations(); }, 10000).unref();
+const unavailable = () => unavailableReason;
 
 const liveBrowserUpstream = process.env.LIVE_BROWSER_UPSTREAM || null;
 const healthcheck = async () => {
@@ -22,7 +48,7 @@ const access = createAccessControl();
 const shareUrl = process.env.SHARE_URL || null;
 
 // The local entrance: no login, published on this machine only.
-createServer({ service, liveBrowserUpstream, healthcheck, access, shareUrl }).listen(appPort, () => {
+createServer({ service, liveBrowserUpstream, healthcheck, access, shareUrl, unavailable }).listen(appPort, () => {
   console.log(`API listening on http://0.0.0.0:${appPort}`);
 });
 
@@ -34,7 +60,7 @@ if (sharing) {
     keyPath: process.env.SHARE_KEY ?? "/var/lib/wcag-guide/tls/share.key",
     hostname: shareUrl ? new URL(shareUrl).hostname : "localhost"
   });
-  createServer({ service, liveBrowserUpstream, healthcheck, access, shareUrl, requireSession: true, tls })
+  createServer({ service, liveBrowserUpstream, healthcheck, access, shareUrl, requireSession: true, tls, unavailable })
     .listen(sharePort, () => {
       console.log(`Shared entrance on https://0.0.0.0:${sharePort}; invite links point at ${shareUrl}`);
     });

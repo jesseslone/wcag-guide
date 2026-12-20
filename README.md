@@ -62,6 +62,15 @@ curl -fsS -X POST http://127.0.0.1:8080/scan-runs \
 ./scripts/dev/down.sh --purge  # removes everything including scan data
 ```
 
+## Upgrading
+
+```sh
+git pull
+./scripts/dev/up.sh
+```
+
+The app updates its database by itself when it starts, however you start it, and keeps your scan data. If an update fails, the dashboard and API say which migration and to run `./scripts/db/migrate.sh`, and the worker waits instead of scanning. Read the Breaking section of [CHANGELOG.md](CHANGELOG.md) before upgrading.
+
 ## Attended Scans and the Live Browser
 
 The worker scans in one headed Chromium session on a virtual display inside its container. Each page is loaded once; the same load feeds the crawler and the axe-core scan. Active runs in the dashboard link to **Live browser**, a noVNC view of that browser served by the app at `/live/vnc.html`, so it works wherever the stack runs.
