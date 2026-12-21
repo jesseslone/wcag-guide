@@ -352,7 +352,8 @@ export function buildRepository(options = {}) {
         changedBy: "seed",
         changedAt: "2026-03-10T12:00:00.000Z"
       }
-    ].concat(state.statusEvents ?? [])
+    ].concat(state.statusEvents ?? []),
+    documents: state.documents ?? []
   }, options);
 }
 

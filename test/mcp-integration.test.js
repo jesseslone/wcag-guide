@@ -57,7 +57,7 @@ async function withMcp(fn, options = {}) {
 test("MCP initialize advertises frozen capabilities and tool catalog", async () => {
   await withMcp(async ({ client }) => {
     assert.equal(client.getServerVersion()?.name, "wcag-guide");
-    assert.equal(client.getServerVersion()?.version, "0.2.0");
+    assert.equal(client.getServerVersion()?.version, "0.3.0");
     assert.deepEqual(client.getServerCapabilities()?.tools, { listChanged: false });
     assert.deepEqual(client.getServerCapabilities()?.resources, {
       subscribe: false,
@@ -873,5 +873,31 @@ test("a reported issue is listed on the site's latest run, not on scans that fin
     const older = await client.callTool({ name: "list_review_items", arguments: { scan_run_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1" } });
     assert.equal(latest.structuredContent.reported_issues.length, 1);
     assert.equal(older.structuredContent.reported_issues.length, 0);
+  });
+});
+
+test("list_review_items gives each linked PDF what veraPDF found, and the tool says a person still checks it", async () => {
+  const runId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2";
+  await withMcp(async ({ client }) => {
+    const tools = await client.listTools();
+    const tool = tools.tools.find((item) => item.name === "list_review_items");
+    assert.match(tool.description, /veraPDF/);
+    assert.match(tool.description, /reading order/);
+    const listed = await client.callTool({ name: "list_review_items", arguments: { scan_run_id: runId } });
+    assert.equal(listed.isError, undefined, JSON.stringify(listed.content));
+    const [pdf, docx] = listed.structuredContent.documents;
+    assert.equal(pdf.machine_check.state, "failed");
+    assert.equal(pdf.machine_check.failed_rules, 2);
+    assert.equal(docx.machine_check, null);
+  }, {
+    repositoryOptions: {
+      state: {
+        documents: [
+          { scanRunId: runId, url: "https://example.gov/a.pdf", type: "pdf", linkedFrom: ["https://example.gov/"],
+            machineCheck: { tool: "veraPDF", profile: "PDF/UA-1", state: "failed", failed_rules: 2, note: "veraPDF found 2 PDF/UA-1 rules failing." } },
+          { scanRunId: runId, url: "https://example.gov/b.docx", type: "docx", linkedFrom: ["https://example.gov/"] }
+        ]
+      }
+    }
   });
 });

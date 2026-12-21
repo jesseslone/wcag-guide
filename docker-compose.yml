@@ -67,6 +67,8 @@ services:
         condition: service_healthy
       demo-site:
         condition: service_started
+      verapdf:
+        condition: service_started
     environment:
       DATABASE_URL: postgres://wcag_guide:wcag_guide@db:5432/wcag_guide
       WORKER_POLL_INTERVAL_MS: 1000
@@ -75,10 +77,27 @@ services:
       WORKER_MAX_CONSECUTIVE_THROTTLES: ${WORKER_MAX_CONSECUTIVE_THROTTLES:-4}
       WORKER_RESPECT_ROBOTS: ${WORKER_RESPECT_ROBOTS:-true}
       WORKER_MODE: ${WORKER_MODE:-attended}
+      # PDF/UA-1 checks for linked PDFs. Leave VERAPDF_URL empty to turn them off.
+      VERAPDF_URL: ${VERAPDF_URL-http://verapdf:8080}
+      PDF_CHECK_MAX_FILES: ${PDF_CHECK_MAX_FILES:-50}
+      PDF_CHECK_MAX_MB: ${PDF_CHECK_MAX_MB:-25}
     volumes:
       - ./:/workspace
       - /workspace/node_modules
       - browser-profile:/root/.wcag-guide
+
+  # veraPDF checks linked PDFs against PDF/UA-1. Only the worker talks to it;
+  # it has no published port. If it is down, scans still finish and PDFs stay
+  # on the manual list.
+  verapdf:
+    image: verapdf/rest:v1.30.4
+    container_name: wcag_guide_verapdf
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/api/info || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
 
   demo-site:
     build:

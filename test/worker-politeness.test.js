@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  HttpStatusError,
   CircuitOpenError,
   ThrottledError,
   createHostGate,
@@ -388,5 +389,24 @@ test("progress reports the last page checked, so a person can see where the scan
   assert.deepEqual(reports.map((report) => [report.pages_scanned, report.last_page_url]), [
     [1, "https://example.test/"],
     [2, "https://example.test/about"]
+  ]);
+});
+
+test("a link to a page that answers 404 or 410 is a broken link, named with the pages that link to it", async () => {
+  const pages = {
+    "https://example.test/": '<a href="/gone">old</a><a href="/moved">m</a><a href="/b">b</a>',
+    "https://example.test/b": '<a href="/gone">again</a>'
+  };
+  const missing = { "https://example.test/gone": 404, "https://example.test/moved": 410 };
+  const result = await executeScanJob(job(), {
+    hostGate: createHostGate({ minIntervalMs: 0, sleep: async () => {} }),
+    fetchPage: async (url) => {
+      if (missing[url]) throw new HttpStatusError(url, missing[url]);
+      return { status: 200, contentType: "text/html", html: pages[url] ?? "<html></html>" };
+    }
+  });
+  assert.deepEqual(result.broken_links, [
+    { url: "https://example.test/gone", status: 404, linked_from: ["https://example.test/", "https://example.test/b"] },
+    { url: "https://example.test/moved", status: 410, linked_from: ["https://example.test/"] }
   ]);
 });

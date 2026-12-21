@@ -1238,7 +1238,7 @@
         {
           "name": "list_review_items",
           "title": "List Review Items",
-          "description": "For one scan run, list what axe could not decide on its own, grouped by rule with example elements, the checks only a person can make (keyboard, focus, captions and so on), and the PDFs and Office files linked from the pages checked. These are not findings: give them to a person to check.",
+          "description": "For one scan run, list what axe could not decide on its own, grouped by rule with example elements, the checks only a person can make (keyboard, focus, captions and so on), and the PDFs and Office files linked from the pages checked. Each PDF has machine_check: what veraPDF found against PDF/UA-1 (passed, failed or not_checked, with a note). Its failures are findings on the PDF, so list them with the findings. veraPDF cannot judge reading order or alt text quality, so a person still checks every document, including PDFs that pass. These are not findings: give them to a person to check.",
           "read_only": true,
           "input_schema": {
             "type": "object",
@@ -1805,6 +1805,27 @@
                     "type": "string"
                   },
                   "stylesheets": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "broken_links": {
+              "description": "Links on the site to pages that answer 404 or 410, with up to 10 pages carrying each link. Fix the link where it appears, or redirect the old address.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "integer"
+                  },
+                  "linked_from": {
                     "type": "array",
                     "items": {
                       "type": "string"

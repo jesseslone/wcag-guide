@@ -290,6 +290,13 @@ export async function persistScanResult(client, { scanRunId, scanTargetId }, res
   for (const page of result.pages) {
     pageIdsByUrl.set(page.url, await upsertPage(client, scanTargetId, scanRunId, page.url));
   }
+  // PDFs veraPDF checked hold findings like pages do. They are not counted
+  // as pages scanned.
+  for (const url of result.checked_documents ?? []) {
+    if (!pageIdsByUrl.has(url)) {
+      pageIdsByUrl.set(url, await upsertPage(client, scanTargetId, scanRunId, url));
+    }
+  }
 
   const onCheckedPages = result.findings.filter((finding) => pageIdsByUrl.has(finding.normalized_url));
   const current = new Set(onCheckedPages.map((finding) => finding.fingerprint));
@@ -352,11 +359,11 @@ export async function persistScanResult(client, { scanRunId, scanTargetId }, res
   for (const document of result.documents ?? []) {
     await client.query(
       `
-        INSERT INTO scan_run_documents (scan_run_id, url, type, linked_from)
-        VALUES ($1, $2, $3, $4::jsonb)
+        INSERT INTO scan_run_documents (scan_run_id, url, type, linked_from, machine_check)
+        VALUES ($1, $2, $3, $4::jsonb, $5::jsonb)
         ON CONFLICT (scan_run_id, url) DO NOTHING
       `,
-      [scanRunId, document.url, document.type, JSON.stringify(document.linked_from ?? [])]
+      [scanRunId, document.url, document.type, JSON.stringify(document.linked_from ?? []), document.machine_check ? JSON.stringify(document.machine_check) : null]
     );
   }
 
@@ -402,7 +409,8 @@ export async function persistScanResult(client, { scanRunId, scanTargetId }, res
           sitemap_urls = $16,
           details_collected = $17,
           pages_missing_styles = $18::jsonb,
-          pages_lost_text = $19::jsonb
+          pages_lost_text = $19::jsonb,
+          broken_links = $20::jsonb
       WHERE id = $1
     `,
     [
@@ -424,7 +432,8 @@ export async function persistScanResult(client, { scanRunId, scanTargetId }, res
       result.sitemap_urls ?? 0,
       Array.isArray(result.documents) && result.pages.length > 0,
       JSON.stringify(result.pages_missing_styles ?? []),
-      JSON.stringify(pagesLostText)
+      JSON.stringify(pagesLostText),
+      JSON.stringify(result.broken_links ?? [])
     ]
   );
 }

@@ -1522,3 +1522,9 @@ li > a,
   grid-column: 1 / -1;
   margin: 2px 0 0;
 }
+
+.progress-chart { margin: 8px 0 0; color: var(--text); }
+.progress-chart figcaption { color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
+.progress-chart table { border-collapse: collapse; margin-top: 6px; }
+.progress-chart th, .progress-chart td { padding: 2px 12px 2px 0; text-align: left; }
+tfoot th, tfoot td { font-weight: 700; border-top: 2px solid var(--line); }

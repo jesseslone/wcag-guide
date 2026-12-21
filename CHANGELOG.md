@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.0 — 2026-12-21
+
+### Added
+- Broken links: links on the site to pages that answer 404 or 410, with the pages that carry each link. Shown on the run, in the compliance report, and as `outcome.broken_links` over MCP.
+- An "All sites" total under the Sites table.
+- A progress chart: problems found by each full scan, with the pace needed to reach zero by the deadline. On the run page and in the compliance report, with a table view.
+- PDF checks. A full scan downloads each linked PDF through the per-host pacing, and a veraPDF service checks it against PDF/UA-1. Each failed rule is one finding on the PDF, mapped to WCAG where one fits (tags 1.3.1, title 2.4.2, language 3.1.1, figure alt text 1.1.1). The findings go through the usual triage, status and report.
+- Each linked document has `machine_check`: passed, failed with a rule count, or not checked with the reason. The dashboard, the compliance report and `list_review_items` show it. A person still checks every document.
+- A `verapdf` service in Docker Compose (`verapdf/rest:v1.30.4`, amd64 and arm64). Settings: `VERAPDF_URL`, `PDF_CHECK_MAX_FILES` (50), `PDF_CHECK_MAX_MB` (25).
+- The demo site serves an untagged PDF that fails and a tagged PDF that passes.
+
+### Changed
+- Database migration 0025 adds `machine_check` to `scan_run_documents`. The app applies it at startup.
+- If veraPDF is not running, scans still finish. The PDFs stay on the manual list with a note.
+
 ## 0.2.0 — 2026-12-20
 
 ### Breaking

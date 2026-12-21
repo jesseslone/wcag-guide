@@ -31,6 +31,8 @@ It's self-hosted with no per-seat pricing, built for teams working toward ADA Ti
 - **Attended scans**: The default scan runs in a real, visible browser that you or a colleague can watch and take over (sign-ins, CAPTCHAs) from the dashboard.
 - **Before and after pictures**: Each finding gets a small marked picture, and a second one once a rescan says it is fixed, with a warning when a fix made text disappear.
 - **What axe misses**: Undecided results, best-practice advisories, a keyboard check (unreachable controls, invisible focus), dark mode on sites that have one, and a place for people and agents to report problems the scan missed.
+- **Broken links and progress**: Links to pages that no longer exist, with where they are linked, and a chart of problems per scan against the pace the deadline needs.
+- **PDF checks**: A full scan checks linked PDFs against PDF/UA-1 with [veraPDF](https://verapdf.org/). Each failed rule becomes a finding on the PDF, mapped to a WCAG criterion where one fits, and is triaged like any other finding. A person still checks reading order and alt text quality.
 - **Compliance report**: A printable report and CSV with who changed what, against the ADA Title II deadline of April 26, 2027 (WCAG 2.1 AA).
 
 ## Quick Start
@@ -88,8 +90,17 @@ Crawling is paced per host. These settings pass through `docker-compose.yml`:
 | `WORKER_MAX_CONSECUTIVE_THROTTLES` | `4` | Throttles in a row before the crawl stops and keeps partial results |
 | `WORKER_RESPECT_ROBOTS` | `true` | Skip paths `robots.txt` disallows and honor `Crawl-delay` |
 | `WORKER_MODE` | `attended` | `headless` runs without a display or live view (CI, smoke tests) |
+| `VERAPDF_URL` | `http://verapdf:8080` | The veraPDF service that checks linked PDFs. Set it empty to turn PDF checks off |
+| `PDF_CHECK_MAX_FILES` | `50` | Most PDFs one full scan checks. The rest stay on the manual list |
+| `PDF_CHECK_MAX_MB` | `25` | Largest PDF the worker downloads to check |
 
 `./scripts/dev/up.sh --headless` starts the stack with a headless worker.
+
+### Linked PDFs
+
+A full scan lists the PDFs and Office files its pages link to. It downloads each PDF through the same per-host pacing as pages, and the veraPDF service checks it against PDF/UA-1. veraPDF reports every failing object; the worker keeps one finding per failed rule, on the PDF, so a long PDF does not produce thousands. Rules map to WCAG where one fits: missing tags to 1.3.1, a missing title to 2.4.2, a missing language to 3.1.1, figures without alt text to 1.1.1.
+
+Each document in the run shows what veraPDF found: passes, a count of failing rules, or not checked with the reason (veraPDF down, over the limit, too large, blocked by `robots.txt`). A PDF that passes is machine-checked, not done: veraPDF cannot judge reading order or whether alt text is any good, so a person still records a result for each document. Office files are not machine-checked. Page and path rescans do not check PDFs.
 
 ## Sharing a Scan With Colleagues
 
@@ -184,13 +195,14 @@ See `docs/local/mcp-bootstrap.md` for bootstrap configuration details.
 
 ## Architecture
 
-The local stack runs four Docker Compose services:
+The local stack runs five Docker Compose services:
 
 | Service | Role |
 |---------|------|
 | **db** | PostgreSQL 16: stores targets, scan runs, findings, and remediation history |
 | **app** | Node.js API server (port 8080): REST API and dashboard UI |
 | **worker** | Queue-polling worker: picks up scan jobs, runs axe-core in a headed Chromium on a virtual display, serves its live view over noVNC |
+| **verapdf** | The veraPDF REST service (`verapdf/rest`, amd64 and arm64). The worker sends it linked PDFs to check against PDF/UA-1. No published port |
 | **demo-site** | Bundled sample site (port 8081) for local testing |
 
 The MCP server (`wguide mcp`) runs as a separate stdio process on the host and communicates with the app server over HTTP.

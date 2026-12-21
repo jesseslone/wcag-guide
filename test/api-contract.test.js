@@ -1016,6 +1016,12 @@ test("the portfolio lists every site against the Title II deadline", async () =>
     const page = await (await request("GET", "/reports/compliance?site_key=example-gov&environment=prod&branch=main&format=html")).text();
     assert.match(page, /A pace estimate needs two full scans at least a week apart\./);
     assert.equal((await request("GET", "/pace-sentence.js")).status, 200);
+    // Every site added up, for the row that covers them all.
+    const sum = (key) => portfolio.sites.reduce((total, site) => total + site[key], 0);
+    assert.equal(portfolio.totals.sites, portfolio.sites.length);
+    assert.equal(portfolio.totals.open_total, sum("open_total"));
+    assert.equal(portfolio.totals.open_required, sum("open_required"));
+    assert.equal(portfolio.totals.open_by_severity.critical, portfolio.sites.reduce((total, site) => total + site.open_by_severity.critical, 0));
 
     const staging = portfolio.sites.find((site) => site.scan_target.environment === "staging");
     assert.equal(staging.last_full_scan, null);
@@ -1111,6 +1117,7 @@ test("the compliance report opens with a summary a manager can read, in local da
     assert.match(rows[1], /^example-gov,/);
     assert.match(rows[1], /,\d{4}-\d{2}-\d{2} \d{2}:\d{2},[0-9a-f-]{36}$/, "a local date a spreadsheet can sort, then the scan");
     assert.match(page, /<dt>Pages that failed to load<\/dt>/);
+    assert.match(page, /<dt>Broken links<\/dt><dd>None found<\/dd>/);
   });
 });
 
@@ -1574,5 +1581,35 @@ test("a scan request may give the site's fields at the top level instead of insi
     const missing = await request("POST", "/scan-runs", { reason: "x" });
     assert.equal(missing.status, 400);
     assert.match((await missing.json()).error.message, /scan_target: \{ site_key, environment, branch, base_url \}/);
+  });
+});
+
+test("documents carry veraPDF's result, and the report says a person still checks every PDF", async () => {
+  await withApi(async ({ repository, request }) => {
+    const latest = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2";
+    repository.documents.push(
+      { scanRunId: latest, url: "https://example.gov/untagged.pdf", type: "pdf", linkedFrom: ["https://example.gov/"],
+        machineCheck: { tool: "veraPDF", profile: "PDF/UA-1", state: "failed", failed_rules: 3, note: "veraPDF found 3 PDF/UA-1 rules failing." } },
+      { scanRunId: latest, url: "https://example.gov/tagged.pdf", type: "pdf", linkedFrom: ["https://example.gov/"],
+        machineCheck: { tool: "veraPDF", profile: "PDF/UA-1", state: "passed", failed_rules: 0, note: "veraPDF found no PDF/UA-1 failures." } },
+      { scanRunId: latest, url: "https://example.gov/skipped.pdf", type: "pdf", linkedFrom: ["https://example.gov/"],
+        machineCheck: { tool: "veraPDF", profile: "PDF/UA-1", state: "not_checked", failed_rules: null, note: "Not machine-checked: veraPDF was not reachable." } },
+      { scanRunId: latest, url: "https://example.gov/plan.docx", type: "docx", linkedFrom: ["https://example.gov/"] }
+    );
+    const documents = await (await request("GET", `/scan-runs/${latest}/documents`)).json();
+    const byUrl = Object.fromEntries(documents.items.map((item) => [item.url, item]));
+    assert.equal(byUrl["https://example.gov/untagged.pdf"].machine_check.state, "failed");
+    assert.equal(byUrl["https://example.gov/tagged.pdf"].machine_check.state, "passed");
+    assert.equal(byUrl["https://example.gov/plan.docx"].machine_check, null);
+
+    const query = "site_key=example-gov&environment=prod&branch=main";
+    const report = await (await request("GET", `/reports/compliance?${query}`)).json();
+    assert.equal(report.documents.find((item) => item.url.endsWith("tagged.pdf") && !item.url.endsWith("untagged.pdf")).machine_check.state, "passed");
+    const page = await (await request("GET", `/reports/compliance?${query}&format=html`)).text();
+    assert.match(page, /<th scope="col">Machine check<\/th>/);
+    assert.match(page, /veraPDF: passes PDF\/UA-1/);
+    assert.match(page, /veraPDF: 3 PDF\/UA-1 rules fail/);
+    assert.match(page, /Not machine-checked: veraPDF was not reachable/);
+    assert.match(page, /cannot judge reading order or alt text quality/);
   });
 });

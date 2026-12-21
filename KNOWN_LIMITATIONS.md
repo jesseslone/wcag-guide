@@ -13,6 +13,11 @@ Current limitations of the WCAG-Guide scanner and dashboard.
 - Dark mode is checked only on sites that follow the device's colour setting. A site that changes only through its own toggle button is checked in light mode.
 - Headless scans run only against local addresses. Public sites are scanned in the attended, headed browser.
 
+- Linked PDFs are checked against PDF/UA-1 by veraPDF in full scans only, up to 50 per run and 25 MB each by default. veraPDF cannot judge reading order, whether alt text describes an image, or whether a heading is really a heading. A person still checks every PDF.
+- PDFs are downloaded with a plain HTTP request, not the scan's browser session, so a PDF behind a sign-in is not checked.
+- Some PDF/UA-1 rules have no WCAG criterion (such as the PDF/UA metadata marker). Those findings carry no criterion.
+- Office files (Word, Excel, PowerPoint and others) are listed for a person and not machine-checked.
+
 ## Dashboard
 - The dashboard is optimized for remediation workflow, not analytics or executive reporting.
 - The compliance report (HTML, printable, and CSV) covers one site's latest run. There is no cross-site or trend reporting.

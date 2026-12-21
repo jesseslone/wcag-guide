@@ -1,5 +1,6 @@
 import { plainFailure } from "/plain-failure.js";
 import { paceSentence } from "/pace-sentence.js";
+import { progressChart } from "/progress-chart.js";
 
 const findingStatuses = [
   { value: "open", label: "Open" },
@@ -787,6 +788,15 @@ function renderSitesPanel() {
               </tr>
             </thead>
             <tbody>${rows}</tbody>
+            ${portfolio.data.totals && portfolio.data.sites.length > 1 ? `<tfoot><tr>
+              <th scope="row">All ${portfolio.data.totals.sites} sites</th>
+              <td></td>
+              <td>${portfolio.data.totals.open_total}</td>
+              <td>${portfolio.data.totals.open_required}</td>
+              <td>${portfolio.data.totals.open_by_severity.critical}</td>
+              <td>${portfolio.data.totals.open_by_severity.serious}</td>
+              <td colspan="3">${portfolio.data.totals.resolved_total} fixed so far</td>
+            </tr></tfoot>` : ""}
           </table>
         </div></div>
       `}
@@ -838,6 +848,13 @@ async function saveRescanSchedule(select) {
     announce(`The schedule for ${siteKey} was not saved: ${error.message}`);
   }
   render();
+}
+
+// A scan's time on the reader's own calendar; a bare day as written.
+function chartDay(value) {
+  return value.length === 10
+    ? formatDeadline(value)
+    : new Date(value).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" });
 }
 
 function paceDay(value) {
@@ -1223,7 +1240,8 @@ function renderSiteStanding(run) {
     && item.scan_target.environment === run.scan_target.environment && item.scan_target.branch === run.scan_target.branch);
   const days = Math.ceil((Date.parse(`${titleIiDeadline}T00:00:00`) - Date.now()) / 86400000);
   const open = site?.open_required;
-  return `<p class="deadline">${open != null ? `<strong>${plural(open, "required problem", "required problems")} open on this site.</strong> ` : ""}${days > 0 ? `${days} days until ${escapeHtml(formatDeadline(titleIiDeadline))}, the Title II deadline.` : `The Title II deadline of ${escapeHtml(formatDeadline(titleIiDeadline))} has passed.`}</p>`;
+  const chart = site?.progress ? progressChart({ points: site.progress, deadline: titleIiDeadline, date: chartDay }) : "";
+  return `<p class="deadline">${open != null ? `<strong>${plural(open, "required problem", "required problems")} open on this site.</strong> ` : ""}${days > 0 ? `${days} days until ${escapeHtml(formatDeadline(titleIiDeadline))}, the Title II deadline.` : `The Title II deadline of ${escapeHtml(formatDeadline(titleIiDeadline))} has passed.`}</p>${chart ? `<details class="progress" data-open-key="progress"><summary>Progress toward the deadline</summary>${chart}</details>` : ""}`;
 }
 
 function renderRunDetailView() {
@@ -1528,6 +1546,16 @@ function renderOutcome(run) {
       </details>
     `);
   }
+  const brokenLinks = outcome.broken_links ?? [];
+  if (brokenLinks.length > 0) {
+    parts.push(`
+      <details data-open-key="broken-links">
+        <summary>${plural(brokenLinks.length, "broken link", "broken links")}: pages the site links to that no longer exist.</summary>
+        <p>Fix each link on the pages listed, or redirect the old address to its new home.</p>
+        <ul>${brokenLinks.map((item) => `<li>${escapeHtml(item.url)} (${item.status === 410 ? "gone" : "not found"})${item.linked_from.length > 0 ? `<br><span class="subtle">Linked from ${item.linked_from.map(escapeHtml).join(", ")}</span>` : ""}</li>`).join("")}</ul>
+      </details>
+    `);
+  }
   const lostText = outcome.pages_lost_text ?? [];
   if (lostText.length > 0) {
     parts.push(`
@@ -1678,7 +1706,22 @@ async function sendReportedIssue(data) {
   render();
 }
 
-// PDFs and Office files linked from the pages checked. Axe cannot read them.
+// What veraPDF found for a PDF. Office files have no machine check.
+function renderMachineCheck(check) {
+  if (!check) {
+    return "";
+  }
+  if (check.state === "passed") {
+    return `<span class="pill pill-muted">veraPDF: passes PDF/UA-1</span><span class="subtle">${escapeHtml(check.note ?? "")}</span>`;
+  }
+  if (check.state === "failed") {
+    return `<span class="pill">veraPDF: ${plural(check.failed_rules, "rule fails", "rules fail")}</span><span class="subtle">Listed with the findings, on this PDF.</span>`;
+  }
+  return `<span class="subtle">${escapeHtml(check.note ?? "Not machine-checked.")}</span>`;
+}
+
+// PDFs and Office files linked from the pages checked. Axe cannot read them;
+// veraPDF checks PDFs when it is running. A person still reviews each one.
 function renderDocuments(documents) {
   if (documents.length === 0) {
     return "";
@@ -1686,13 +1729,14 @@ function renderDocuments(documents) {
   return `
     <h4>Documents</h4>
     <details data-open-key="documents">
-      <summary>${plural(documents.length, "linked document", "linked documents")}, not checked by axe</summary>
+      <summary>${plural(documents.length, "linked document", "linked documents")}, not checked by axe${documents.some((document) => document.machine_check) ? "; PDFs checked by veraPDF" : ""}</summary>
       <ul class="review-list">
         ${documents.map((document) => `
           <li>
             <a href="${escapeHtml(document.url)}" target="_blank" rel="noreferrer">${escapeHtml(pathFromUrl(document.url))}</a>
             <span class="pill pill-muted">${escapeHtml(document.type.toUpperCase())}</span>
             <span class="subtle">linked from ${document.linked_from.map((url) => escapeHtml(pathFromUrl(url))).join(", ")}</span>
+            ${renderMachineCheck(document.machine_check)}
             ${renderReviewSelect(`document:${document.url}`, pathFromUrl(document.url))}
           </li>
         `).join("")}

@@ -140,6 +140,7 @@ test("a run records why it stopped and which pages it could not check, and a fai
         failures: [{ url: "https://site.test/blocked", depth: 1, error: "HTTP 403" }],
         skipped_by_robots: ["https://site.test/private"],
         pages_missing_styles: [{ url: "https://site.test/", stylesheets: ["http://localhost:1313/css/style.css"] }],
+        broken_links: [{ url: "https://site.test/gone", status: 404, linked_from: ["https://site.test/"] }],
         stop_reason: "Stopped after 3 throttled responses in a row from site.test."
       });
     } finally {
@@ -153,6 +154,7 @@ test("a run records why it stopped and which pages it could not check, and a fai
       pages_skipped_by_robots: ["https://site.test/private"],
       pages_missing_styles: [{ url: "https://site.test/", stylesheets: ["http://localhost:1313/css/style.css"] }],
       pages_lost_text: [],
+      broken_links: [{ url: "https://site.test/gone", status: 404, linked_from: ["https://site.test/"] }],
       sitemap_urls: 0,
       page_limit_reached: false
     });
@@ -297,7 +299,7 @@ test("a run keeps the documents it found, and the compliance report lists them",
     assert.equal((await service.listRunDocuments(runId)).collected, true);
     assert.equal((await service.listRunReviewItems(runId)).collected, true);
     assert.deepEqual((await service.listRunDocuments(runId)).items, [
-      { url: "https://site.test/a.pdf", type: "pdf", linked_from: ["https://site.test/"] }
+      { url: "https://site.test/a.pdf", type: "pdf", linked_from: ["https://site.test/"], machine_check: null }
     ]);
     assert.equal((await service.getScanRun(runId)).run.outcome.sitemap_urls, 3);
     const report = await service.complianceReport({ site_key: siteKey, environment: "e", branch: "b" });
@@ -478,6 +480,73 @@ test("a run keeps its pictures, a finding shows them before and after, and text 
   } finally {
     client.release();
     await pool.query("DELETE FROM findings WHERE scan_target_id IN (SELECT id FROM scan_targets WHERE site_key = $1)", [siteKey]);
+    await pool.query("DELETE FROM scan_runs WHERE scan_target_id IN (SELECT id FROM scan_targets WHERE site_key = $1)", [siteKey]);
+    await pool.query("DELETE FROM scan_targets WHERE site_key = $1", [siteKey]);
+    await pool.end();
+  }
+});
+
+test("veraPDF findings on a PDF are tracked like page findings, and resolve when a later full scan finds the PDF passing", { skip }, async () => {
+  const pool = new pg.Pool({ connectionString: databaseUrl });
+  const service = new BackendService({ repository: new PgRepository({ pool }), scanOptionsDefaults: {}, scannerContext: {} });
+  const siteKey = `pdf-${Date.now()}`;
+  const pdf = "https://site.test/forms/a.pdf";
+  const documentFinding = {
+    ...finding("PDF-TAGS", pdf),
+    rule_id: "pdfua1-7.1-11",
+    severity: "serious",
+    normalized_selector: "",
+    raw_selector: "",
+    snippet: pdf,
+    failure_summary: "The PDF is not tagged. veraPDF found this once.",
+    rule_help: "The PDF is not tagged",
+    rule_tags: ["pdfua1", "wcag131", "wcag2a"]
+  };
+  const client = await pool.connect();
+  try {
+    const target = (await client.query(
+      "INSERT INTO scan_targets (site_key, environment, branch, base_url) VALUES ($1, 'e', 'b', 'https://site.test') RETURNING id", [siteKey]
+    )).rows[0].id;
+    const persist = async (outcome) => {
+      const scanRunId = (await client.query(
+        "INSERT INTO scan_runs (scan_target_id, mode, state) VALUES ($1, 'full', 'running') RETURNING id", [target]
+      )).rows[0].id;
+      await persistScanResult(client, { scanRunId, scanTargetId: target }, outcome);
+      return scanRunId;
+    };
+    const failing = { tool: "veraPDF", profile: "PDF/UA-1", state: "failed", failed_rules: 1, note: "veraPDF found 1 PDF/UA-1 rule failing." };
+    const first = await persist({
+      ...result({ pages: ["https://site.test/"], findings: [documentFinding] }),
+      documents: [{ url: pdf, type: "pdf", linked_from: ["https://site.test/"], machine_check: failing }],
+      checked_documents: [pdf]
+    });
+    const run = await service.getScanRun(first);
+    assert.equal(run.run.summary.pages_scanned, 1);
+    assert.equal(run.run.summary.findings_total, 1);
+    const [item] = (await service.listRunDocuments(first)).items;
+    assert.deepEqual(item.machine_check, failing);
+    const findings = (await service.listRunFindings(first, {})).items;
+    assert.equal(findings.length, 1);
+    assert.equal(findings[0].latest_instance.page_url, pdf);
+    assert.deepEqual(findings[0].rule_metadata.wcag.criteria.map((criterion) => criterion.id), ["1.3.1"]);
+
+    // A run that could not check the PDF leaves its finding open.
+    await persist({
+      ...result({ pages: ["https://site.test/"] }),
+      documents: [{ url: pdf, type: "pdf", linked_from: ["https://site.test/"], machine_check: { state: "not_checked", note: "veraPDF was not reachable" } }],
+      checked_documents: []
+    });
+    assert.equal((await client.query("SELECT status FROM findings WHERE scan_target_id = $1", [target])).rows[0].status, "open");
+
+    // Fixed and checked again: resolved by the scanner.
+    await persist({
+      ...result({ pages: ["https://site.test/"] }),
+      documents: [{ url: pdf, type: "pdf", linked_from: ["https://site.test/"], machine_check: { state: "passed", failed_rules: 0 } }],
+      checked_documents: [pdf]
+    });
+    assert.equal((await client.query("SELECT status FROM findings WHERE scan_target_id = $1", [target])).rows[0].status, "resolved");
+  } finally {
+    client.release();
     await pool.query("DELETE FROM scan_runs WHERE scan_target_id IN (SELECT id FROM scan_targets WHERE site_key = $1)", [siteKey]);
     await pool.query("DELETE FROM scan_targets WHERE site_key = $1", [siteKey]);
     await pool.end();

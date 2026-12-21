@@ -4,6 +4,7 @@
 
 import { plainFailure } from "../shared/plain-failure.js";
 import { paceSentence } from "../shared/pace-sentence.js";
+import { progressChart, progressPoints } from "../shared/progress-chart.js";
 
 export const titleIiDeadlines = Object.freeze([
   { applies_to: "State and local governments serving 50,000 people or more", date: "2027-04-26" },
@@ -88,6 +89,8 @@ export function buildComplianceReport({
       pages_failed: latestFull.outcome?.pages_failed ?? [],
       pages_skipped_by_robots: latestFull.outcome?.pages_skipped_by_robots ?? []
     } : null,
+    broken_links: latestFull?.outcome?.broken_links ?? [],
+    progress: progressPoints(runs),
     scan_target: scanTarget,
     standard: "WCAG 2.1 Level A and AA (ADA Title II)",
     deadlines: titleIiDeadlines,
@@ -181,10 +184,7 @@ export function estimatePace({ runs, openNow, now = new Date(), deadline = title
 // Every site in one table: coverage, what Title II still requires, and the
 // days left before each deadline.
 export function buildPortfolio({ sites, now = new Date(), timeZone = defaultTimeZone() }) {
-  return {
-    generated_at: now.toISOString(),
-    deadlines: titleIiDeadlines.map((deadline) => ({ ...deadline, days_left: daysUntil(deadline.date, now, timeZone) })),
-    sites: sites.map(({ scanTarget, findings, runs }) => {
+  const rows = sites.map(({ scanTarget, findings, runs }) => {
       const report = buildComplianceReport({ scanTarget, findings, runs, now, timeZone });
       const open = findings.filter((finding) => finding.status === "open" || finding.status === "in_progress");
       const scan = report.latest_full_scan;
@@ -215,9 +215,22 @@ export function buildPortfolio({ sites, now = new Date(), timeZone = defaultTime
           open.filter((finding) => finding.severity === severity).length
         ])),
         resolved_total: report.totals.resolved,
-        pace: report.summary.pace
+        pace: report.summary.pace,
+        progress: report.progress
       };
-    })
+    });
+  const sum = (pick) => rows.reduce((total, row) => total + pick(row), 0);
+  return {
+    generated_at: now.toISOString(),
+    deadlines: titleIiDeadlines.map((deadline) => ({ ...deadline, days_left: daysUntil(deadline.date, now, timeZone) })),
+    sites: rows,
+    totals: {
+      sites: rows.length,
+      open_total: sum((row) => row.open_total),
+      open_required: sum((row) => row.open_required),
+      open_by_severity: Object.fromEntries(severities.map((severity) => [severity, sum((row) => row.open_by_severity[severity])])),
+      resolved_total: sum((row) => row.resolved_total)
+    }
   };
 }
 
@@ -312,6 +325,16 @@ function chromiumVersion(version) {
 }
 
 const resultLabels = { passes: "Passes", fails: "Fails", not_applicable: "Not applicable" };
+
+// What veraPDF found for a document, in a few words.
+export function machineCheckLabel(check) {
+  if (!check) return "None";
+  if (check.state === "passed") return "veraPDF: passes PDF/UA-1";
+  if (check.state === "failed") {
+    return `veraPDF: ${check.failed_rules} PDF/UA-1 ${check.failed_rules === 1 ? "rule fails" : "rules fail"}`;
+  }
+  return check.note ?? "Not machine-checked";
+}
 
 function manualChecksSentence(checks, undecided = [], documents = []) {
   const failing = checks.filter((check) => check.result === "fails");
@@ -567,6 +590,7 @@ export function renderComplianceReportHtml(report, { preparedBy = null } = {}) {
   <p>Fixed: ${summary.resolved_confirmed} confirmed by a scan, ${summary.resolved_claimed} marked fixed and not yet rescanned.</p>
   ${report.manual_checks ? `<p>${escapeHtml(manualChecksSentence(report.manual_checks, report.undecided_reviews ?? [], report.documents ?? []))}</p>` : ""}
   <p>${summary.days_left} days until ${escapeHtml(date(`${report.deadlines[0].date}T12:00:00Z`))}, the deadline for governments serving 50,000 people or more.${summary.pace && paceSentence(summary.pace, paceDate) ? ` ${escapeHtml(paceSentence(summary.pace, paceDate))}` : ""}</p>
+${progressChart({ points: report.progress ?? [], deadline: report.deadlines[0].date, date: paceDate })}
 </section>
 <h2>Standard and deadlines</h2>
 <p>${escapeHtml(report.standard)}. The scan may also check WCAG 2.2 criteria, which Title II does not require; those rows say No under "Required for Title II" and do not count toward the summary.</p>
@@ -576,6 +600,7 @@ ${scan ? `<dl>
   <dt>Completed</dt><dd>${escapeHtml(date(scan.completed_at))}</dd>
   <dt>Pages checked</dt><dd>${scan.pages_scanned}${scan.page_limit_reached ? `. <strong>The scan stopped at its ${scan.page_limit}-page limit, so the rest of the site was not checked.</strong> Counts below cover these pages only.` : ""}</dd>
   <dt>Pages that failed to load</dt><dd>${notCheckedCount === 0 ? "None" : `${plural(notChecked.pages_failed.length, "page", "pages")}${notChecked.pages_skipped_by_robots.length ? `; ${plural(notChecked.pages_skipped_by_robots.length, "more page was", "more pages were")} skipped because robots.txt asked` : ""}`}</dd>
+  <dt>Broken links</dt><dd>${(report.broken_links ?? []).length === 0 ? "None found" : `${plural(report.broken_links.length, "link leads", "links lead")} to a page that no longer exists: ${report.broken_links.slice(0, 20).map((item) => escapeHtml(item.url)).join(", ")}${report.broken_links.length > 20 ? ", and more in the dashboard" : ""}. Title II does not require working links, but a missing page can hide content people need.`}</dd>
   <dt>Rules</dt><dd>${escapeHtml(scan.compliance_profile ?? "")}</dd>
   <dt>Engine</dt><dd>${escapeHtml(`${scan.engine ?? ""} ${scan.engine_version ?? ""}`.trim())}${chromiumVersion(scan.browser_version) ? `, Chromium ${escapeHtml(scan.browser_version)}` : ""}</dd>
 </dl>` : "<p>No full scan has completed for this site.</p>"}
@@ -611,15 +636,16 @@ ${report.waivers.length ? `<table>
   <tbody>${ignoredRows}</tbody>
 </table>` : "<p>No findings are ignored.</p>"}
 <h2>Documents</h2>
-${report.documents?.length ? `<p>The latest full scan found ${plural(report.documents.length, "linked document", "linked documents")}. Title II covers them, and automated checks here cannot read them: each needs a person to check it.</p>
+${report.documents?.length ? `<p>The latest full scan found ${plural(report.documents.length, "linked document", "linked documents")}. Title II covers them, and each needs a person to check it.${report.documents.some((document) => document.machine_check) ? " veraPDF checked PDFs against PDF/UA-1. Its failures are listed with the findings, on the PDF. veraPDF cannot judge reading order or alt text quality, so a PDF that passes still needs a person." : ""} Office files are not machine-checked.</p>
 <table>
   <caption>Documents linked from the pages checked</caption>
-  <thead><tr><th scope="col">Document</th><th scope="col">Type</th><th scope="col">Linked from</th><th scope="col">Checked by a person</th></tr></thead>
+  <thead><tr><th scope="col">Document</th><th scope="col">Type</th><th scope="col">Linked from</th><th scope="col">Machine check</th><th scope="col">Checked by a person</th></tr></thead>
   <tbody>${report.documents.map((document) => `
         <tr>
           <th scope="row">${escapeHtml(document.url)}</th>
           <td>${escapeHtml(document.type.toUpperCase())}</td>
           <td>${document.linked_from.map(escapeHtml).join("<br>")}</td>
+          <td>${escapeHtml(machineCheckLabel(document.machine_check))}</td>
           <td>${escapeHtml(resultLabels[document.result] ?? "Not yet")}</td>
         </tr>`).join("")}</tbody>
 </table>` : report.documents_collected === false

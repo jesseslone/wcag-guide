@@ -26,7 +26,7 @@ WCAG-Guide scans a site with axe-core in a real Chromium, tracks each finding ac
    - Heading levels outline the page, and a skip link jumps to the main content.
    - Controls that toggle something (theme, menu, accordion) are buttons, and say their state.
    - At 200% zoom and at 320 px wide nothing is cut off; animations stop when the user prefers reduced motion.
-   - Linked PDFs and Office files are tagged.
+   - Linked Office files are tagged. Full scans check linked PDFs with veraPDF against PDF/UA-1: each failed rule is a finding on the PDF (rule ids start with `pdfua1-`), and each document in `list_review_items` has `machine_check` with what veraPDF found. Fix those findings in the source document and export it again; then run a full scan, because page rescans do not check PDFs. A PDF that passes still needs a person to check reading order and alt text quality.
    Record each problem you find with `report_issue` (the page, the element, the WCAG criterion, what is wrong, and your name). It is listed under `reported_issues` in `list_review_items` until you mark it with `update_reported_issue`: `fixed` once you have checked the fix, or `not_an_issue` with a note.
 11. **Report.** `get_compliance_report` gives the deadline, counts and a link to a printable report. `dashboard_url` in most results links the person to the same view.
 

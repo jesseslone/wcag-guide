@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 
+import { pdfCheckFromEnv } from "./pdf-check.js";
 import { executeScanJob } from "./scan-worker.js";
 import { politenessFromEnv } from "./politeness.js";
 import { createScanRuntime } from "./runtime.js";
@@ -35,6 +36,7 @@ async function main() {
       fetchPage: runtime.fetchPageFor(effectiveJob.scanner_context?.user_agent),
       scanner,
       ...politenessFromEnv(),
+      ...pdfCheckFromEnv(process.env, { userAgent: effectiveJob.scanner_context?.user_agent }),
       timeoutMs: Number.parseInt(process.env.WORKER_FETCH_TIMEOUT_MS ?? "30000", 10),
       retryDelayMs: Number.parseInt(process.env.WORKER_RETRY_DELAY_MS ?? "250", 10)
     });

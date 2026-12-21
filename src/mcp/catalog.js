@@ -16,7 +16,7 @@ export const protocolVersion = contractInstance.protocol_version;
 export const serverInfo = Object.freeze({
   name: "wcag-guide",
   title: "WCAG-Guide MCP",
-  version: "0.2.0",
+  version: "0.3.0",
   description:
     "WCAG 2.1 compliance scanner and remediation tracker. " +
     "A web dashboard is available at http://localhost:8080/dashboard for the user to review findings visually. " +

@@ -23,8 +23,23 @@ const textRoutes = new Map([
   ["/sitemap.xml", ["application/xml", '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>http://demo-site:8081/</loc></url><url><loc>http://demo-site:8081/about</loc></url></urlset>\n']]
 ]);
 
+// PDFs for the veraPDF check: the annual report is untagged and fails
+// PDF/UA-1; the public notice is tagged and passes.
+const pdfRoutes = new Map([
+  ["/forms/annual-report.pdf", "untagged.pdf"],
+  ["/forms/public-notice.pdf", "tagged.pdf"]
+]);
+const pdfRoot = path.resolve(__dirname, "../../fixtures/pdf");
+
 const server = http.createServer(async (request, response) => {
   const url = new URL(request.url, `http://${request.headers.host}`);
+  const pdf = pdfRoutes.get(url.pathname);
+  if (pdf) {
+    const bytes = await fs.readFile(path.join(pdfRoot, pdf));
+    response.writeHead(200, { "content-type": "application/pdf", "content-length": bytes.length });
+    response.end(bytes);
+    return;
+  }
   const filename = routeMap.get(url.pathname);
   const text = textRoutes.get(url.pathname);
   if (text) {

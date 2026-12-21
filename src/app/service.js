@@ -411,6 +411,7 @@ function mapScanRun(runRecord) {
       pages_skipped_by_robots: runRecord.run.pagesSkippedByRobots ?? [],
       pages_missing_styles: runRecord.run.pagesMissingStyles ?? [],
       pages_lost_text: runRecord.run.pagesLostText ?? [],
+      broken_links: runRecord.run.brokenLinks ?? [],
       sitemap_urls: runRecord.run.sitemapUrls ?? 0,
       // Runs before the worker reported its limit still show it: a scan
       // that checked as many pages as allowed probably left some.
@@ -1194,7 +1195,9 @@ export class BackendService {
     const [run, documents] = await Promise.all([this.repository.getScanRun(scanRunId), this.repository.listRunDocuments(scanRunId)]);
     return {
       collected: Boolean(run?.run.detailsCollected),
-      items: documents.map((document) => ({ url: document.url, type: document.type, linked_from: document.linkedFrom }))
+      // machine_check is what veraPDF found for a PDF, or null when no
+      // machine checked the file. A person still reviews every document.
+      items: documents.map((document) => ({ url: document.url, type: document.type, linked_from: document.linkedFrom, machine_check: document.machineCheck ?? null }))
     };
   }
 

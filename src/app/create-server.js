@@ -14,6 +14,7 @@ const dashboardCss = readFileSync(new URL("./public/dashboard.css", import.meta.
 const dashboardJs = readFileSync(new URL("./public/dashboard.js", import.meta.url), "utf8");
 const plainFailureJs = readFileSync(new URL("../shared/plain-failure.js", import.meta.url), "utf8");
 const paceSentenceJs = readFileSync(new URL("../shared/pace-sentence.js", import.meta.url), "utf8");
+const progressChartJs = readFileSync(new URL("../shared/progress-chart.js", import.meta.url), "utf8");
 
 function sendJson(response, statusCode, payload) {
   response.writeHead(statusCode, {
@@ -85,6 +86,10 @@ export function createRequestHandler({ service, healthcheck = null }) {
         return;
       }
 
+      if (request.method === "GET" && url.pathname === "/progress-chart.js") {
+        sendText(response, 200, progressChartJs, "text/javascript; charset=utf-8");
+        return;
+      }
       if (request.method === "GET" && url.pathname === "/pace-sentence.js") {
         sendText(response, 200, paceSentenceJs, "text/javascript; charset=utf-8");
         return;

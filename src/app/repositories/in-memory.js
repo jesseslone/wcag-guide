@@ -34,6 +34,7 @@ function mapRunRecord(record) {
     stopReason: record.stopReason ?? null,
     pagesFailed: record.pagesFailed ?? [],
     pagesMissingStyles: record.pagesMissingStyles ?? [],
+    brokenLinks: record.brokenLinks ?? [],
     pagesLostText: record.pagesLostText ?? [],
     pagesSkippedByRobots: record.pagesSkippedByRobots ?? [],
     sitemapUrls: record.sitemapUrls ?? 0,
@@ -335,7 +336,8 @@ export class InMemoryRepository {
   }
 
   async listRunDocuments(scanRunId) {
-    return (this.documents ?? []).filter((document) => document.scanRunId === scanRunId);
+    return (this.documents ?? []).filter((document) => document.scanRunId === scanRunId)
+      .map((document) => ({ ...document, machineCheck: document.machineCheck ?? null }));
   }
 
   async listRunReviewItems(scanRunId) {

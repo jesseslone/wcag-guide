@@ -26,7 +26,7 @@
   <main class="page-content">
     <div class="container">
       <h1>Architecture</h1>
-      <p>WCAG-Guide is a Node.js application made up of four services that Docker Compose runs together: the PostgreSQL database, the app server that hosts both the API and the dashboard, the scan worker, and a demo site. The MCP server runs as a separate process, on your machine or inside the app container, and talks to the app server over HTTP. A scan is simply a job stored in the database that the worker claims, runs in its browser, and writes back.</p>
+      <p>WCAG-Guide is a Node.js application made up of five services that Docker Compose runs together: the PostgreSQL database, the app server that hosts both the API and the dashboard, the scan worker, a veraPDF service that checks linked PDFs, and a demo site. The MCP server runs as a separate process, on your machine or inside the app container, and talks to the app server over HTTP. A scan is simply a job stored in the database that the worker claims, runs in its browser, and writes back.</p>
 
       <h2>Service diagram</h2>
 <div class="diagram">
@@ -81,7 +81,7 @@
         <li><strong>Scan run creation.</strong> A request to <code>/scan-runs</code> queues a job carrying its scan options and compliance profile; a registered target can also be rescanned every N days on a schedule.</li>
         <li><strong>Worker claims the job.</strong> The worker takes queued jobs with row locking and opens the page in its visible Chromium; a headless worker refuses public hosts.</li>
         <li><strong>Crawl and scan.</strong> Starting from the base URL and the site's sitemaps, it obeys <code>robots.txt</code> and paces requests per host, loading each page once for the crawler, axe-core, a dark-mode pass when the page changes in dark, and a keyboard check; where a block page appears, the run waits for a person in the live browser.</li>
-        <li><strong>Results written.</strong> Findings are fingerprinted and compared with earlier runs as new, persistent or resolved; the worker saves a picture of each problem, lists linked documents, and notes pages that lost text or loaded without some CSS.</li>
+        <li><strong>Results written.</strong> Findings are fingerprinted and compared with earlier runs as new, persistent or resolved; the worker saves a picture of each problem, lists linked documents, checks linked PDFs with veraPDF, and notes pages that lost text or loaded without some CSS.</li>
         <li><strong>Triage and remediation.</strong> People or agents review findings in the dashboard or over MCP, and every status change records the name of who decided; an ignore needs a reason and an expiry date, or a false-positive flag.</li>
         <li><strong>Review items.</strong> Rules axe could not decide, best-practice advisories, keyboard results and issues people reported go to a separate list, and a person's answer is stored as a manual review.</li>
         <li><strong>Rescan and verify.</strong> Page, path or full rescans confirm fixes, and before and after pictures can be compared by eye or with <code>wguide review</code>.</li>

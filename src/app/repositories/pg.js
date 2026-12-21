@@ -80,6 +80,7 @@ function mapRunRow(row) {
     pagesSkippedByRobots: row.pages_skipped_by_robots ?? [],
     pagesMissingStyles: row.pages_missing_styles ?? [],
     pagesLostText: row.pages_lost_text ?? [],
+    brokenLinks: row.broken_links ?? [],
     sitemapUrls: row.sitemap_urls ?? 0,
     detailsCollected: Boolean(row.details_collected),
     scanOptions: row.scan_options ?? {},
@@ -509,10 +510,10 @@ export class PgRepository {
 
   async listRunDocuments(scanRunId) {
     const result = await this.pool.query(
-      "SELECT url, type, linked_from FROM scan_run_documents WHERE scan_run_id = $1 ORDER BY url",
+      "SELECT url, type, linked_from, machine_check FROM scan_run_documents WHERE scan_run_id = $1 ORDER BY url",
       [scanRunId]
     );
-    return result.rows.map((row) => ({ url: row.url, type: row.type, linkedFrom: row.linked_from ?? [] }));
+    return result.rows.map((row) => ({ url: row.url, type: row.type, linkedFrom: row.linked_from ?? [], machineCheck: row.machine_check ?? null }));
   }
 
   async listRunReviewItems(scanRunId) {

@@ -5,6 +5,7 @@ import { validateWorkerJobPayload } from "./job-schema.js";
 import { extractLinksFromHtml } from "./link-extractor.js";
 import { createNoopScannerAdapter } from "./scanner-adapters.js";
 import { HttpStatusError, StopScanError, ThrottledError, createHostGate, parseRobots } from "./politeness.js";
+import { checkPdfs } from "./pdf-check.js";
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -376,6 +377,7 @@ export async function executeScanJob(job, dependencies = {}) {
   // Results axe could not decide, for a person to check. Not findings.
   const reviewItems = [];
   // Linked documents, by URL, with the pages that link to them.
+  const linkParents = new Map();
   const documents = new Map();
   const summary = createRunSummary();
   const discoveredLinks = new Set();
@@ -477,7 +479,8 @@ export async function executeScanJob(job, dependencies = {}) {
           failures.push({
             url: queueItem.normalizedUrl,
             depth: queueItem.depth,
-            error: error instanceof Error ? error.message : String(error)
+            error: error instanceof Error ? error.message : String(error),
+            ...(error instanceof HttpStatusError ? { status: error.status } : {})
           });
           return null;
         }
@@ -630,6 +633,13 @@ export async function executeScanJob(job, dependencies = {}) {
           }
           continue;
         }
+        // Who links where, so a page that turns out missing can be traced
+        // back to the pages carrying the broken link. A few are enough.
+        const parents = linkParents.get(child.normalizedUrl) ?? [];
+        if (parents.length < 10 && !parents.includes(queueItem.normalizedUrl)) {
+          parents.push(queueItem.normalizedUrl);
+          linkParents.set(child.normalizedUrl, parents);
+        }
         if (job.mode === "path" && !child.normalizedPath.startsWith(job.path_prefix)) {
           continue;
         }
@@ -648,6 +658,37 @@ export async function executeScanJob(job, dependencies = {}) {
         ...summary,
         last_page_url: lastPageUrl
       });
+    }
+  }
+
+  // A full scan checks the PDFs it found with veraPDF, when one is set up.
+  // Each download goes through the host gate like a page.
+  const checkedDocuments = [];
+  if (stopReason == null && job.mode === "full" && dependencies.pdfChecker && typeof dependencies.fetchDocument === "function") {
+    try {
+      const { checks, rawFindings } = await checkPdfs([...documents.values()], {
+        pdfChecker: dependencies.pdfChecker,
+        fetchDocument: dependencies.fetchDocument,
+        limits: dependencies.pdfLimits,
+        timeoutMs: dependencies.pdfFetchTimeoutMs ?? Math.max(timeoutMs, 60000),
+        allowed: (url) => robots == null || robots.isAllowed(url),
+        request: (url, run) => politeRequest(url, run, politeOptions)
+      });
+      for (const [url, check] of checks) {
+        documents.get(url).machine_check = check;
+        if (check.state === "passed" || check.state === "failed") {
+          checkedDocuments.push(url);
+        }
+      }
+      for (const rawFinding of rawFindings) {
+        findings.push(mapRawFinding({ rawFinding, pageUrl: rawFinding.documentUrl, normalizationOptions, scanRunId: job.scan_run_id }));
+      }
+      summary.findings_total = findings.length;
+    } catch (error) {
+      if (!(error instanceof StopScanError)) {
+        throw error;
+      }
+      stopReason = error.message;
     }
   }
 
@@ -672,8 +713,14 @@ export async function executeScanJob(job, dependencies = {}) {
     findings,
     review_items: reviewItems,
     documents: [...documents.values()],
+    // PDFs veraPDF checked: their findings are complete for this run.
+    checked_documents: checkedDocuments,
     sitemap_urls: sitemapUrls,
     failures,
+    broken_links: failures
+      .filter((failure) => failure.status === 404 || failure.status === 410)
+      .map((failure) => ({ url: failure.url, status: failure.status, linked_from: linkParents.get(failure.url) ?? [] }))
+      .sort((left, right) => left.url.localeCompare(right.url)),
     discovered_links: [...discoveredLinks],
     skipped_by_robots: [...new Set(skippedByRobots)],
     pages_missing_styles: missingStyles,

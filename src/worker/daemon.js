@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { closePool, pool, withTransaction } from "../db.js";
 import { workerPollIntervalMs } from "../config.js";
+import { pdfCheckFromEnv } from "./pdf-check.js";
 import { executeScanJob } from "./index.js";
 import { createScanRuntime } from "./runtime.js";
 import { migrationMessage, pendingMigrations } from "../shared/migration-check.js";
@@ -199,6 +200,7 @@ while (!shuttingDown) {
       fetchPage: runtime.fetchPageFor(payload.scanner_context?.user_agent),
       scanner,
       ...politenessFromEnv(),
+      ...pdfCheckFromEnv(process.env, { userAgent: payload.scanner_context?.user_agent }),
       onProgress: async (summary) => {
         // Once the browser has loaded a page, record its real version.
         await updateRunProgress(job.payload.scan_run_id, summary, { ...payload.scanner_context, ...(await runtime.describe()) });

@@ -1,7 +1,7 @@
 {
   "name": "wcag-guide",
   "private": false,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Self-hosted WCAG 2.1 compliance scanning, remediation tracking, and AI agent integration via MCP",
   "type": "module",
   "license": "MIT",
