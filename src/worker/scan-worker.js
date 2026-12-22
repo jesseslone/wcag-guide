@@ -5,7 +5,7 @@ import { validateWorkerJobPayload } from "./job-schema.js";
 import { extractLinksFromHtml } from "./link-extractor.js";
 import { createNoopScannerAdapter } from "./scanner-adapters.js";
 import { HttpStatusError, StopScanError, ThrottledError, createHostGate, parseRobots } from "./politeness.js";
-import { checkPdfs } from "./pdf-check.js";
+import { PDF_UA_PROFILE, checkPdfs } from "./pdf-check.js";
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -664,7 +664,13 @@ export async function executeScanJob(job, dependencies = {}) {
   // A full scan checks the PDFs it found with veraPDF, when one is set up.
   // Each download goes through the host gate like a page.
   const checkedDocuments = [];
-  if (stopReason == null && job.mode === "full" && dependencies.pdfChecker && typeof dependencies.fetchDocument === "function") {
+  if (job.mode === "full" && job.scan_options?.check_pdfs === false) {
+    for (const document of documents.values()) {
+      if (document.type === "pdf") {
+        document.machine_check = { tool: "veraPDF", profile: PDF_UA_PROFILE, state: "not_checked", failed_rules: null, note: "Not machine-checked: PDF checks were turned off for this scan. A person needs to check it." };
+      }
+    }
+  } else if (stopReason == null && job.mode === "full" && dependencies.pdfChecker && typeof dependencies.fetchDocument === "function") {
     try {
       const { checks, rawFindings } = await checkPdfs([...documents.values()], {
         pdfChecker: dependencies.pdfChecker,

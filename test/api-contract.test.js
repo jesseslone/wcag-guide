@@ -1613,3 +1613,16 @@ test("documents carry veraPDF's result, and the report says a person still check
     assert.match(page, /cannot judge reading order or alt text quality/);
   });
 });
+
+test("a scan can turn PDF checks off; check_pdfs must be true or false", async () => {
+  await withApi(async ({ request }) => {
+    const scan_target = { site_key: "example-gov", environment: "prod", branch: "main", base_url: "https://example.gov" };
+    const bad = await request("POST", "/scan-runs", { scan_target, scan_options: { check_pdfs: "no" } });
+    assert.equal(bad.status, 400);
+    assert.match((await bad.json()).error.message, /check_pdfs/);
+
+    const ok = await request("POST", "/scan-runs", { scan_target, scan_options: { check_pdfs: false } });
+    assert.equal(ok.status, 202);
+    assert.equal((await ok.json()).run.scan_options.check_pdfs, false);
+  });
+});

@@ -39,19 +39,19 @@ done
 ./scripts/dev/seed-demo-target.sh
 docker compose up -d --renew-anon-volumes app worker
 
-until curl -fsS http://127.0.0.1:8080/healthz >/dev/null 2>&1; do
+until curl -fsS http://127.0.0.1:${APP_PORT:-8080}/healthz >/dev/null 2>&1; do
   sleep 1
 done
 
 echo "Local stack is ready."
-echo "API: http://127.0.0.1:8080"
-echo "Demo target: http://127.0.0.1:8081"
+echo "API: http://127.0.0.1:${APP_PORT:-8080}"
+echo "Demo target: http://127.0.0.1:${DEMO_SITE_PORT:-8081}"
 if [[ "${SHARE_ENABLED:-false}" == "true" ]]; then
   echo "Sharing: ${SHARE_URL} (invite people from the dashboard's Invite button)"
 fi
 if [[ "${WORKER_MODE:-attended}" == "headless" ]]; then
   echo "Worker: headless. Smoke test: ./scripts/smoke/full-lifecycle.sh"
 else
-  echo "Worker: attended. Live browser: http://127.0.0.1:8080/live/vnc.html (linked from active runs)"
+  echo "Worker: attended. Live browser: http://127.0.0.1:${APP_PORT:-8080}/live/vnc.html (linked from active runs)"
   echo "Smoke test needs the headless worker: ./scripts/dev/up.sh --headless"
 fi

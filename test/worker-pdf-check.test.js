@@ -206,3 +206,24 @@ test("real veraPDF: the untagged fixture fails PDF/UA-1 and the tagged one passe
   assert.deepEqual(tagged, { compliant: true, rules: [] });
   await assert.rejects(client.check({ url: "https://example.test/bad.pdf", bytes: Buffer.from("not a pdf") }), /could not read the file/);
 });
+
+test("a full scan with check_pdfs off downloads no PDFs and lists them as not checked", async () => {
+  const checker = fakeChecker();
+  const fetched = [];
+  const off = job();
+  off.scan_options = { ...off.scan_options, check_pdfs: false };
+  const result = await executeScanJob(off, {
+    hostGate: createHostGate({ minIntervalMs: 0, sleep: async () => {} }),
+    fetchPage: async (url) => fetchPage(url),
+    pdfChecker: checker,
+    fetchDocument: fakeFetchDocument(fetched)
+  });
+  assert.equal(checker.calls.length, 0);
+  assert.equal(fetched.length, 0);
+  const pdfs = result.documents.filter((item) => item.type === "pdf");
+  assert.equal(pdfs.length, 2);
+  for (const pdf of pdfs) {
+    assert.equal(pdf.machine_check?.state, "not_checked");
+    assert.match(pdf.machine_check.note, /turned off for this scan/);
+  }
+});

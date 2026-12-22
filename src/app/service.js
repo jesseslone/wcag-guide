@@ -323,6 +323,10 @@ function normalizeScanOptions(input, defaults) {
     throw new ApiError(400, "bad_request", "dark_mode must be true or false");
   }
 
+  if (normalized.check_pdfs !== undefined && typeof normalized.check_pdfs !== "boolean") {
+    throw new ApiError(400, "bad_request", "check_pdfs must be true or false");
+  }
+
   for (const key of ["path_allowlist", "path_denylist", "query_param_allowlist"]) {
     if (!Array.isArray(normalized[key])) {
       throw new ApiError(400, "bad_request", `${key} must be an array`);

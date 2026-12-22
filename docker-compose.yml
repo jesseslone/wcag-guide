@@ -1,7 +1,6 @@
 services:
   db:
     image: postgres:16.4-alpine
-    container_name: wcag_guide_db
     environment:
       POSTGRES_DB: wcag_guide
       POSTGRES_USER: wcag_guide
@@ -21,7 +20,6 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile.dev
-    container_name: wcag_guide_app
     working_dir: /workspace
     command: ["bash", "-lc", "npm run start:app"]
     depends_on:
@@ -54,7 +52,6 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile.dev
-    container_name: wcag_guide_worker
     working_dir: /workspace
     command: ["bash", "./docker/worker-entrypoint.sh"]
     # Lets localhost scans reach the host on Linux too (Docker Desktop has it built in).
@@ -91,7 +88,6 @@ services:
   # on the manual list.
   verapdf:
     image: verapdf/rest:v1.30.4
-    container_name: wcag_guide_verapdf
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/api/info || exit 1"]
@@ -103,7 +99,6 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile.dev
-    container_name: wcag_guide_demo_site
     working_dir: /workspace
     command: ["bash", "-lc", "npm run start:demo-site"]
     environment:

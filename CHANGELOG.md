@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.1 — 2026-12-22
+
+### Added
+- A "Skip PDF checks" box on the new-scan form, and `scan_options.check_pdfs: false` over the API and MCP. The PDFs stay on the list as not checked, with that reason.
+
+### Fixed
+- `./scripts/dev/up.sh` waited on port 8080 and printed the default addresses even when `APP_PORT` or `DEMO_SITE_PORT` set others. It now uses the ports it was started with.
+- Containers no longer have fixed names, so a second copy can run on the same machine. Docker Compose names them by folder, for example `wcag-guide-app-1`.
+
 ## 0.3.0 — 2026-12-21
 
 ### Added

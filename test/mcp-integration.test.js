@@ -57,7 +57,7 @@ async function withMcp(fn, options = {}) {
 test("MCP initialize advertises frozen capabilities and tool catalog", async () => {
   await withMcp(async ({ client }) => {
     assert.equal(client.getServerVersion()?.name, "wcag-guide");
-    assert.equal(client.getServerVersion()?.version, "0.3.0");
+    assert.equal(client.getServerVersion()?.version, "0.3.1");
     assert.deepEqual(client.getServerCapabilities()?.tools, { listChanged: false });
     assert.deepEqual(client.getServerCapabilities()?.resources, {
       subscribe: false,

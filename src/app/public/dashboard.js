@@ -85,7 +85,8 @@ const defaultNewScan = Object.freeze({
   path_allowlist: "",
   path_denylist: "",
   seed_urls: "",
-  dark_mode: ""
+  dark_mode: "",
+  check_pdfs_off: ""
 });
 
 const state = {
@@ -1358,7 +1359,7 @@ function renderRunDetailView() {
           <details class="scan-settings" data-open-key="scan-settings">
             <summary>Scan settings</summary>
           ${profile ? `<p class="hint">Profile ${escapeHtml(profile.label)} ${escapeHtml(profile.version)} targeting ${escapeHtml(profile.standard_target)}</p>` : ""}
-          <p class="hint mono">Config pages=${escapeHtml(String(run.scan_options?.max_pages ?? "-"))}, depth=${escapeHtml(String(run.scan_options?.max_depth ?? "-"))}, concurrency=${escapeHtml(String(run.scan_options?.concurrency ?? "-"))}, retries=${escapeHtml(String(run.scan_options?.retries ?? "-"))}${run.scan_options?.dark_mode === false ? ", dark mode skipped" : ""} | Runtime ${escapeHtml(run.scanner_context.engine)} ${escapeHtml(run.scanner_context.engine_version)} on ${escapeHtml(run.scanner_context.browser)} ${escapeHtml(run.scanner_context.browser_version)}</p>
+          <p class="hint mono">Config pages=${escapeHtml(String(run.scan_options?.max_pages ?? "-"))}, depth=${escapeHtml(String(run.scan_options?.max_depth ?? "-"))}, concurrency=${escapeHtml(String(run.scan_options?.concurrency ?? "-"))}, retries=${escapeHtml(String(run.scan_options?.retries ?? "-"))}${run.scan_options?.dark_mode === false ? ", dark mode skipped" : ""}${run.scan_options?.check_pdfs === false ? ", PDF checks skipped" : ""} | Runtime ${escapeHtml(run.scanner_context.engine)} ${escapeHtml(run.scanner_context.engine_version)} on ${escapeHtml(run.scanner_context.browser)} ${escapeHtml(run.scanner_context.browser_version)}</p>
           ${isActiveRun ? "" : latestFullScanId(run) === run.id
             ? '<p class="hint">The compliance report rests on this scan, so it cannot be deleted.</p>'
             : `<p><button class="button-danger button-inline" type="button" data-action="confirm-delete-run" data-run-id="${escapeHtml(run.id)}">Delete run</button></p>`}
@@ -2238,6 +2239,11 @@ function renderModal() {
               <label for="new-scan-form-dark_mode">Skip dark mode</label>
               <p class="hint" id="new-scan-form-dark_mode-hint">Pages that change when the device is set to dark are checked again in dark. Tick this to skip that and save time.</p>
             </div>
+            <div class="field field-check">
+              <input id="new-scan-form-check_pdfs_off" name="check_pdfs_off" type="checkbox" ${form.check_pdfs_off ? "checked" : ""} aria-describedby="new-scan-form-check_pdfs_off-hint">
+              <label for="new-scan-form-check_pdfs_off">Skip PDF checks</label>
+              <p class="hint" id="new-scan-form-check_pdfs_off-hint">A full scan checks linked PDFs with veraPDF. Tick this to skip them; they stay on the list for a person to check.</p>
+            </div>
           </div>
           ${selectedProfile ? `
             <div class="panel info-panel">
@@ -2519,6 +2525,7 @@ function openNewScanModal({ rescan = false } = {}) {
       concurrency: opts.concurrency ?? state.modal.newScan.concurrency,
       retries: opts.retries ?? state.modal.newScan.retries,
       dark_mode: opts.dark_mode === false ? "on" : "",
+      check_pdfs_off: opts.check_pdfs === false ? "on" : "",
       path_allowlist: Array.isArray(opts.path_allowlist) ? opts.path_allowlist.join("\n") : state.modal.newScan.path_allowlist,
       path_denylist: Array.isArray(opts.path_denylist) ? opts.path_denylist.join("\n") : state.modal.newScan.path_denylist
     };
@@ -2697,6 +2704,7 @@ async function submitNewScan({ newTarget = false } = {}) {
           concurrency: Number.parseInt(form.concurrency, 10),
           retries: Number.parseInt(form.retries, 10),
           ...(form.dark_mode ? { dark_mode: false } : {}),
+          ...(form.check_pdfs_off ? { check_pdfs: false } : {}),
           path_allowlist: splitLines(form.path_allowlist),
           path_denylist: splitLines(form.path_denylist),
           query_param_allowlist: []

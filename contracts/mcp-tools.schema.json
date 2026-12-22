@@ -1729,6 +1729,10 @@
         "dark_mode": {
           "type": "boolean",
           "description": "Checking pages in the dark colour scheme (prefers-color-scheme: dark). Left out, a page is checked again in dark only if it looks different there. true always checks; false never does. Problems found only in dark mode say so."
+        },
+        "check_pdfs": {
+          "type": "boolean",
+          "description": "Whether a full scan checks linked PDFs against PDF/UA-1 with veraPDF. Left out or true, it does when veraPDF is running; false skips them, and they are listed as not checked."
         }
       }
     },

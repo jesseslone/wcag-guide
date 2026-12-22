@@ -90,7 +90,7 @@ Crawling is paced per host. These settings pass through `docker-compose.yml`:
 | `WORKER_MAX_CONSECUTIVE_THROTTLES` | `4` | Throttles in a row before the crawl stops and keeps partial results |
 | `WORKER_RESPECT_ROBOTS` | `true` | Skip paths `robots.txt` disallows and honor `Crawl-delay` |
 | `WORKER_MODE` | `attended` | `headless` runs without a display or live view (CI, smoke tests) |
-| `VERAPDF_URL` | `http://verapdf:8080` | The veraPDF service that checks linked PDFs. Set it empty to turn PDF checks off |
+| `VERAPDF_URL` | `http://verapdf:8080` | The veraPDF service that checks linked PDFs. Set it empty to turn PDF checks off everywhere; to skip them on one scan, tick Skip PDF checks |
 | `PDF_CHECK_MAX_FILES` | `50` | Most PDFs one full scan checks. The rest stay on the manual list |
 | `PDF_CHECK_MAX_MB` | `25` | Largest PDF the worker downloads to check |
 
