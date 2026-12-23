@@ -282,6 +282,23 @@ export async function loadPriorInstances(executor, scanTargetId) {
   return rows;
 }
 
+async function savePackets(client, scanRunId, packets) {
+  for (const [position, packet] of packets.entries()) {
+    const { rows } = await client.query(
+      `
+        INSERT INTO scan_run_review_packets (scan_run_id, check_id, page_url, position, facts, not_captured)
+        VALUES ($1, $2, $3, $4, $5::jsonb, $6)
+        ON CONFLICT (scan_run_id, check_id, page_url) DO NOTHING
+        RETURNING id
+      `,
+      [scanRunId, packet.check_id, packet.page_url, position, JSON.stringify(packet.facts ?? {}), packet.not_captured ?? null]
+    );
+    for (const [index, image] of (rows[0] ? packet.images ?? [] : []).entries()) {
+      await client.query("INSERT INTO scan_run_packet_images (packet_id, position, image) VALUES ($1, $2, $3)", [rows[0].id, index, image]);
+    }
+  }
+}
+
 export async function persistScanResult(client, { scanRunId, scanTargetId }, result) {
   const before = await loadActiveFindings(client, scanTargetId);
   const unconfirmed = await loadUnconfirmedFixes(client, scanTargetId);
@@ -354,6 +371,17 @@ export async function persistScanResult(client, { scanRunId, scanTargetId }, res
       `,
       [scanRunId, shot.cause_key, shot.rule_id, shot.page_url, shot.selector ?? "", shot.state, shot.image ?? null, shot.width ?? null, shot.height ?? null]
     );
+  }
+
+  if (result.review_packets?.length > 0) {
+    // Never worth losing the scan's findings for.
+    await client.query("SAVEPOINT review_packets");
+    try {
+      await savePackets(client, scanRunId, result.review_packets);
+    } catch (error) {
+      await client.query("ROLLBACK TO SAVEPOINT review_packets");
+      process.stderr.write(`scan ${scanRunId}: the pictures for the manual checks could not be saved: ${error.message}\n`);
+    }
   }
 
   for (const document of result.documents ?? []) {

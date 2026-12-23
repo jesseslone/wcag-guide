@@ -28,7 +28,7 @@
       <h1>Roadmap</h1>
       <p>WCAG-Guide is under active development. This page lists what works now, known limitations, and what is planned. The full list of limitations is in <a href="https://github.com/jesseslone/wcag-guide/blob/main/KNOWN_LIMITATIONS.md">KNOWN_LIMITATIONS.md</a>.</p>
 
-      <h2>Shipped (v0.2.0)</h2>
+      <h2>Shipped (v0.4.0)</h2>
       <ul>
         <li>Attended scans in a headed Chromium, with a noVNC live browser in the dashboard. Scans pause on challenge pages and resume once a person clears them.</li>
         <li>Headless mode for CI, limited to local hosts</li>
@@ -37,6 +37,8 @@
         <li>Dark-mode checking on pages that change in the dark colour scheme</li>
         <li>Keyboard check on each page: controls Tab never reaches, and focus that is not visible</li>
         <li>Review items: rules axe could not decide, best-practice advisories, manual checks, and linked PDFs and Office files</li>
+        <li>Pictures for the manual checks, judged by an agent in small pieces</li>
+        <li>PDF checks against PDF/UA-1, broken links, and a progress chart toward the deadline</li>
         <li>Reported issues for problems the scan does not flag</li>
         <li>Before and after pictures of each problem, and warnings when a page lost text</li>
         <li><code>wguide review</code> and the <code>wcag-guide-visual-review</code> skill for checking fixes by eye</li>
@@ -44,7 +46,7 @@
         <li>ADA Title II compliance report as printable HTML and CSV</li>
         <li>Scheduled rescans every N days</li>
         <li>Sharing over the network with an invite link and 6-digit PIN on port 8443</li>
-        <li>MCP server with 22 tools and resources (stdio transport)</li>
+        <li>MCP server with 24 tools and resources (stdio transport)</li>
         <li>HVT grouping, diff-aware triage, and page, path, and full rescans</li>
         <li>Web dashboard with light, dark, and code themes</li>
         <li>PostgreSQL persistence, and an in-memory repository for tests</li>
@@ -54,8 +56,8 @@
       <ul>
         <li><strong>Simple sharing, no accounts.</strong> The local entrance (<code>127.0.0.1:8080</code>) has no login. The shared entrance admits anyone with a current invite link or PIN, and everyone who joins has full control. There are no individual accounts, roles, or audit of who joined. Restarting the app ends all invites and sessions.</li>
         <li><strong>No signed-in sites.</strong> Authenticated or session-dependent sites are not supported.</li>
-        <li><strong>Automated results are not a full judgment.</strong> Scans surface likely issues. False positives and false negatives happen, especially on highly scripted pages. Manual checks still need a person.</li>
-        <li><strong>PDFs are machine-checked, not judged.</strong> Full scans check linked PDFs against PDF/UA-1 with veraPDF. It cannot judge reading order or alt text quality, so a person still checks each PDF. Office files are listed for a person and not checked.</li>
+        <li><strong>Automated results are not a full judgment.</strong> Scans surface likely issues. False positives and false negatives happen, especially on highly scripted pages. Manual checks still need a review by a person or an agent.</li>
+        <li><strong>PDFs are machine-checked, not judged.</strong> Full scans check linked PDFs against PDF/UA-1 with veraPDF. It cannot judge reading order or alt text quality, so each PDF still needs a review. Office files are listed and not checked.</li>
         <li><strong>MCP stdio only.</strong> HTTP/SSE transport is not available yet.</li>
         <li><strong>Local use.</strong> The setup is meant for one machine. Production deployment, secret handling, and monitoring are not included.</li>
       </ul>

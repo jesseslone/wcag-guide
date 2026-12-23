@@ -485,3 +485,33 @@ test("a finding only seen in dark mode is photographed in dark mode", async () =
   await executeScanJob(job, { fetchPage: async () => ({ status: 200, html: "" }), scanner });
   assert.deepEqual(calls.map((call) => [call.selector, call.colorScheme ?? "light"]).sort(), [["a.dark-only", "dark"], ["img", "light"]]);
 });
+
+
+test("pictures for the manual checks: only when asked, one page per part of the site, last, and a failure never loses the scan", async () => {
+  const run = async (options, reviewPackets) => {
+    const job = createFullScanJob({
+      scanTargetId: "550e8400-e29b-41d4-a716-446655440000", scanRunId: "8ed13c1e-798c-4322-8d89-d1e7a44a4b65",
+      scanOptions: { ...scanOptions, path_allowlist: [], path_denylist: [], ...options }, seedUrls: ["https://docs.example.com/"]
+    });
+    job.base_url = "https://docs.example.com/";
+    job.allowed_domains = ["docs.example.com"];
+    const order = [];
+    const scanner = {
+      sharesFetchSession: true,
+      async scanPage() { order.push("axe"); return []; },
+      async keyboardCheck() { order.push("keyboard"); return []; },
+      async reviewPackets() { order.push("packets"); return reviewPackets(); }
+    };
+    const html = '<a href="/news/a">a</a><a href="/news/b">b</a>';
+    return { order, result: await executeScanJob(job, { fetchPage: async () => ({ status: 200, html }), scanner }) };
+  };
+  const packet = async () => [{ check_id: "focus", facts: {}, images: [Buffer.from("x")], not_captured: null }];
+  assert.ok(!(await run({}, packet)).order.includes("packets"), "off unless asked for");
+  const on = await run({ review_packets: true }, packet);
+  assert.deepEqual(on.result.review_packets.map((item) => new URL(item.page_url).pathname), ["/", "/news/a"]);
+  assert.deepEqual(on.order.slice(0, 3), ["axe", "keyboard", "packets"]);
+  const broken = await run({ review_packets: true }, async () => { throw new Error("Target crashed"); });
+  assert.equal(broken.result.run.state, "completed");
+  assert.equal(broken.result.pages.length, 3);
+  assert.match(broken.result.review_packets[0].not_captured, /Target crashed/);
+});

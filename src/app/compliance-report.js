@@ -123,7 +123,7 @@ export function buildComplianceReport({
         kind: finding.ignore_expires_at ? "accepted" : "false_positive",
         expires_at: finding.ignore_expires_at
       })),
-    limits: "Automated checks find a minority of WCAG failures. Keyboard use, focus order, captions, the quality of text alternatives and error handling need a person to check them."
+    limits: "Automated checks find a minority of WCAG failures. Keyboard use, focus order, captions, the quality of text alternatives and error handling need a review, by a person or by an agent driving a browser."
   };
 }
 
@@ -326,6 +326,11 @@ function chromiumVersion(version) {
 
 const resultLabels = { passes: "Passes", fails: "Fails", not_applicable: "Not applicable" };
 
+function resultLabel(item, none) {
+  const label = resultLabels[item.result] ?? none;
+  return item.result && item.checked_by === "agent" ? `${label} (agent, not confirmed)` : label;
+}
+
 // What veraPDF found for a document, in a few words.
 export function machineCheckLabel(check) {
   if (!check) return "None";
@@ -359,7 +364,10 @@ function manualChecksSentence(checks, undecided = [], documents = []) {
   if (openDocuments > 0) {
     more.push(plural(openDocuments, "document", "documents"));
   }
-  return `Checks by a person: ${parts.join(", ")}.${more.length ? ` ${more.join(" and ")} not yet checked.` : ""}`;
+  const recorded = checks.filter((check) => check.result);
+  const byAgent = recorded.filter((check) => check.checked_by === "agent").length;
+  const agents = byAgent === 0 ? "" : ` ${byAgent === recorded.length ? (byAgent === 1 ? "That one was" : `All ${byAgent} were`) : `${byAgent} of the ${recorded.length} ${byAgent === 1 ? "was" : "were"}`} recorded by an agent and not confirmed by a person.`;
+  return `Manual checks: ${parts.join(", ")}.${agents}${more.length ? ` ${more.join(" and ")} not yet checked.` : ""}`;
 }
 
 // Every page the latest full scan checked, then those it could not.
@@ -418,7 +426,7 @@ function renderFailingElements(elements, date) {
     return "";
   }
   return `<table>
-  <caption>Elements a person found failing</caption>
+  <caption>Elements found failing on review</caption>
   <thead><tr><th scope="col">Rule</th><th scope="col">Page</th><th scope="col">Element</th><th scope="col">Note</th><th scope="col">Recorded</th><th scope="col">By</th></tr></thead>
   <tbody>${elements.map((element) => `
         <tr>
@@ -427,7 +435,7 @@ function renderFailingElements(elements, date) {
           <td class="mono">${escapeHtml(element.selector)}</td>
           <td>${escapeHtml(element.note ?? "")}</td>
           <td>${element.recorded_at ? escapeHtml(date(element.recorded_at)) : ""}</td>
-          <td>${escapeHtml(element.recorded_by ?? "")}</td>
+          <td>${escapeHtml(reviewerLabel(element))}</td>
         </tr>`).join("")}</tbody>
 </table>`;
 }
@@ -437,7 +445,7 @@ function renderUndecided(reviews, date) {
     return "";
   }
   return `<table>
-  <caption>Results axe could not decide, as checked by a person (one result per rule, for the elements listed when it was recorded)</caption>
+  <caption>Results axe could not decide, as reviewed (one result per rule, for the elements listed when it was recorded)</caption>
   <thead><tr><th scope="col">Criterion</th><th scope="col">Result</th><th scope="col">Note</th><th scope="col">Recorded</th><th scope="col">By</th></tr></thead>
   <tbody>${reviews.map((review) => `
         <tr>
@@ -445,25 +453,70 @@ function renderUndecided(reviews, date) {
           <td>${escapeHtml(undecidedResult(review))}${elementResultsSentence(review.element_results) ? ` ${escapeHtml(elementResultsSentence(review.element_results))}` : ""}</td>
           <td>${escapeHtml(review.note ?? "")}</td>
           <td>${review.recorded_at ? escapeHtml(date(review.recorded_at)) : ""}</td>
-          <td>${escapeHtml(review.recorded_by ?? "")}</td>
+          <td>${escapeHtml(reviewerLabel(review))}</td>
         </tr>`).join("")}</tbody>
 </table>`;
 }
 
-function renderManualChecks(checks, date) {
-  const recorded = checks.filter((check) => check.result).length;
-  return `<p>${recorded} of ${checks.length} checks recorded. Automated rules cannot make these checks; a person records each one in the dashboard.</p>
+// Who made a review: a person's name, or the agent and model, for the person
+// who ran it.
+function reviewerLabel(item) {
+  if (item.checked_by === "agent") {
+    return `Agent${item.model ? ` (${item.model})` : ""}${item.recorded_by ? ` for ${item.recorded_by}` : ""}`;
+  }
+  return item.recorded_by ?? "";
+}
+
+function agentSentence(sources) {
+  if (!sources?.agent) {
+    return "";
+  }
+  return `<p>${sources.agent} of ${sources.total} recorded results came from an agent; no person has confirmed them.</p>`;
+}
+
+// An agent's look at pictures of sample pages. Never a result: it says what
+// was looked at, and out of how many pages.
+function renderReviewPackets(report) {
+  const { totals, items = [] } = report.review_packets ?? {};
+  const judged = items.filter((item) => item.verdict);
+  if (judged.length === 0) {
+    return "";
+  }
+  const verdicts = { problem: "Problem seen", no_problem_seen: "No problem seen", unclear: "Unclear" };
+  const pages = report.pages_checked?.urls?.length;
+  return `<h3>Pictures of sample pages, looked at by an agent</h3>
+<p>The latest full scan took pictures on ${plural(totals.pages, "page", "pages")}${pages ? ` of the ${pages} it checked` : ""}, and an agent looked at them. This is a sample, not a result for the site, and does not count as one of the checks above. Problems seen here are not findings until someone confirms them.</p>
 <table>
-  <caption>Checks only a person can make</caption>
+  <caption>What the agent saw</caption>
+  <thead><tr><th scope="col">Check</th><th scope="col">Page</th><th scope="col">Seen</th><th scope="col">Detail</th><th scope="col">By</th></tr></thead>
+  <tbody>${judged.map((item) => `
+        <tr>
+          <th scope="row">${escapeHtml(packetNames[item.check_id] ?? item.check_id)} (${escapeHtml(item.criteria.join(", "))})</th>
+          <td>${escapeHtml(item.page_url)}</td>
+          <td>${escapeHtml(verdicts[item.verdict])}</td>
+          <td>${escapeHtml(item.reason ?? "")}</td>
+          <td>${escapeHtml(reviewerLabel({ ...item, checked_by: "agent" }))}</td>
+        </tr>`).join("")}</tbody>
+</table>`;
+}
+
+const packetNames = { focus: "Focus when pressing Tab", reflow: "Page at 320 pixels wide", "alt-text": "Alt text" };
+
+function renderManualChecks(checks, date, packets = []) {
+  const problemPages = (id) => packets.filter((packet) => packet.check_id === id && packet.verdict === "problem").length;
+  const recorded = checks.filter((check) => check.result).length;
+  return `<p>${recorded} of ${checks.length} checks recorded. Automated rules cannot make these checks. A person records each one in the dashboard, or an agent records it over MCP; the By column says which.</p>
+<table>
+  <caption>Checks automated rules cannot make</caption>
   <thead><tr><th scope="col">Check</th><th scope="col">Criteria</th><th scope="col">Result</th><th scope="col">Note</th><th scope="col">Recorded</th><th scope="col">By</th></tr></thead>
   <tbody>${checks.map((check) => `
         <tr>
           <th scope="row">${escapeHtml(check.title)}</th>
           <td>${escapeHtml(check.criteria.join(", "))}</td>
-          <td>${escapeHtml(resultLabels[check.result] ?? "Not yet checked")}</td>
+          <td>${escapeHtml(resultLabel(check, "Not yet checked"))}${["passes", "not_applicable"].includes(check.result) && problemPages(check.id) > 0 ? ` But an agent saw a problem in the pictures of ${plural(problemPages(check.id), "sample page", "sample pages")}, listed below.` : ""}</td>
           <td>${escapeHtml(check.note ?? "")}</td>
           <td>${check.recorded_at ? escapeHtml(date(check.recorded_at)) : ""}</td>
-          <td>${escapeHtml(check.recorded_by ?? "")}</td>
+          <td>${escapeHtml(reviewerLabel(check))}</td>
         </tr>`).join("")}</tbody>
 </table>`;
 }
@@ -554,7 +607,10 @@ export function renderComplianceReportHtml(report, { preparedBy = null } = {}) {
   .summary p { margin: 0.3rem 0; }
   .toolbar { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 1rem; }
   .toolbar a, .toolbar button { font: inherit; color: #07433f; }
+  th, td, dd, p { overflow-wrap: anywhere; }
+  thead th { overflow-wrap: normal; }
   .table-scroll { overflow-x: auto; }
+  @media (max-width: 40rem) { dl { grid-template-columns: 1fr; } }
   .signoff { margin-top: 3rem; }
   .prepared-by { display: inline-flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
   .mono { font-family: ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
@@ -636,23 +692,26 @@ ${report.waivers.length ? `<table>
   <tbody>${ignoredRows}</tbody>
 </table>` : "<p>No findings are ignored.</p>"}
 <h2>Documents</h2>
-${report.documents?.length ? `<p>The latest full scan found ${plural(report.documents.length, "linked document", "linked documents")}. Title II covers them, and each needs a person to check it.${report.documents.some((document) => document.machine_check) ? " veraPDF checked PDFs against PDF/UA-1. Its failures are listed with the findings, on the PDF. veraPDF cannot judge reading order or alt text quality, so a PDF that passes still needs a person." : ""} Office files are not machine-checked.</p>
+${report.documents?.length ? `<p>The latest full scan found ${plural(report.documents.length, "linked document", "linked documents")}. Title II covers them, and each needs a review.${report.documents.some((document) => document.machine_check) ? " veraPDF checked PDFs against PDF/UA-1. Its failures are listed with the findings, on the PDF. veraPDF cannot judge reading order or alt text quality, so a PDF that passes still needs a review." : ""} Office files are not machine-checked.</p>
 <table>
   <caption>Documents linked from the pages checked</caption>
-  <thead><tr><th scope="col">Document</th><th scope="col">Type</th><th scope="col">Linked from</th><th scope="col">Machine check</th><th scope="col">Checked by a person</th></tr></thead>
+  <thead><tr><th scope="col">Document</th><th scope="col">Type</th><th scope="col">Linked from</th><th scope="col">Machine check</th><th scope="col">Reviewed</th><th scope="col">By</th></tr></thead>
   <tbody>${report.documents.map((document) => `
         <tr>
           <th scope="row">${escapeHtml(document.url)}</th>
           <td>${escapeHtml(document.type.toUpperCase())}</td>
           <td>${document.linked_from.map(escapeHtml).join("<br>")}</td>
           <td>${escapeHtml(machineCheckLabel(document.machine_check))}</td>
-          <td>${escapeHtml(resultLabels[document.result] ?? "Not yet")}</td>
+          <td>${escapeHtml(resultLabel(document, "Not yet"))}</td>
+          <td>${escapeHtml(reviewerLabel(document))}</td>
         </tr>`).join("")}</tbody>
 </table>` : report.documents_collected === false
   ? "<p>This scan did not list linked documents. Run a new full scan to list them.</p>"
   : "<p>The latest full scan found no linked documents.</p>"}
-<h2>Checks by a person</h2>
-${renderManualChecks(report.manual_checks ?? [], date)}
+<h2>Manual checks</h2>
+${agentSentence(report.review_sources)}
+${renderManualChecks(report.manual_checks ?? [], date, report.review_packets?.items)}
+${renderReviewPackets(report)}
 ${renderUndecided(report.undecided_reviews ?? [], date)}
 ${renderFailingElements(report.failing_elements, date)}
 ${renderReportedIssues(report.reported_issues ?? [], date)}
@@ -704,5 +763,5 @@ function renderHints(hints) {
   if (hints.advisory?.element_count) {
     parts.push(`best-practice rules flagged ${hints.advisory.element_count} element(s) on ${hints.advisory.page_count} page(s)`);
   }
-  return parts.length === 0 ? "" : `<p>Hints, not counted as failures: in the latest full scan, ${escapeHtml(parts.join(", and "))}. They often point at a failure a person should check.</p>`;
+  return parts.length === 0 ? "" : `<p>Hints, not counted as failures: in the latest full scan, ${escapeHtml(parts.join(", and "))}. They often point at a failure a person should review.</p>`;
 }

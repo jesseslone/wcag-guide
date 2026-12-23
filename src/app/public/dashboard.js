@@ -86,7 +86,8 @@ const defaultNewScan = Object.freeze({
   path_denylist: "",
   seed_urls: "",
   dark_mode: "",
-  check_pdfs_off: ""
+  check_pdfs_off: "",
+  review_packets: ""
 });
 
 const state = {
@@ -1383,7 +1384,7 @@ function renderRunDetailView() {
       ${run.mode === "full" ? `<nav class="jump-links" aria-label="On this page">
         <a href="#groups-section" data-jump>Fix once, clear many</a>
         <a href="#findings-section" data-jump>Findings</a>
-        ${state.runDetail.review ? '<a href="#review-section" data-jump>Needs a person</a>' : ""}
+        ${state.runDetail.review ? `<a href="#review-section" data-jump>Needs review</a>${problemsSeen(run.id) > 0 ? ` <a href="#pictures-title" data-jump>Pictures: ${plural(problemsSeen(run.id), "problem", "problems")} seen</a>` : ""}` : ""}
       </nav>` : ""}
       ${run.mode === "full" ? renderHvtGroupsPanel(run) : ""}
 
@@ -1629,10 +1630,11 @@ function renderReviewSelect(subject, label) {
         ${reviewResults.map((choice) => `<option value="${choice.value}" ${choice.value === (shown.result ?? "") ? "selected" : ""}>${choice.label}</option>`).join("")}
       </select>
       <label for="${escapeHtml(id)}-note">Note</label>
-      <input id="${escapeHtml(id)}-note" name="note" type="text" value="${escapeHtml(shown.note ?? "")}" placeholder="What you checked, and what fails"${noteInvalid ? ` aria-invalid="true" aria-describedby="${escapeHtml(id)}-notice"` : ""}>
-      <button id="${escapeHtml(id)}-save" class="button-secondary button-inline" type="submit">Save</button>
+      <textarea id="${escapeHtml(id)}-note" name="note" rows="${Math.min(8, Math.max(1, Math.ceil(String(shown.note ?? "").length / 70)))}" placeholder="What you checked, and what fails"${noteInvalid ? ` aria-invalid="true" aria-describedby="${escapeHtml(id)}-notice"` : ""}>${escapeHtml(shown.note ?? "")}</textarea>
+      <button id="${escapeHtml(id)}-save" class="button-secondary button-inline" type="submit"${recorded?.checked_by === "agent" ? ` aria-describedby="${escapeHtml(id)}-agent"` : ""}>${recorded?.checked_by === "agent" ? "Confirm as me" : "Save"}</button>
+      ${recorded?.checked_by === "agent" ? `<p class="hint" id="${escapeHtml(id)}-agent">An agent recorded this. Check it on the page, change it if it is wrong, then confirm. It is then recorded under your name.</p>` : ""}
       ${notice ? `<p id="${escapeHtml(id)}-notice" class="${notice.error ? "field-error" : "review-saved"}"${notice.error ? ' role="alert"' : ""}>${escapeHtml(notice.text)}</p>` : ""}
-      ${recorded ? `<span class="subtle">Recorded ${escapeHtml(formatDateTime(recorded.recorded_at))}${recorded.recorded_by ? ` by ${escapeHtml(recorded.recorded_by)}` : ""}${ageDays > 180 ? ". Over six months old: check again" : ""}</span>` : ""}
+      ${recorded ? `<span class="subtle">Recorded ${escapeHtml(formatDateTime(recorded.recorded_at))}${recorded.checked_by === "agent" ? ` by an agent${recorded.model ? ` (${escapeHtml(recorded.model)})` : ""}${recorded.recorded_by ? ` for ${escapeHtml(recorded.recorded_by)}` : ""}, not yet confirmed by a person` : recorded.recorded_by ? ` by ${escapeHtml(recorded.recorded_by)}` : ""}${ageDays > 180 ? ". Over six months old: check again" : ""}</span>` : ""}
       ${recorded?.covered_count !== undefined ? `<span class="subtle">Covers the ${plural(recorded.covered_count, "element", "elements")} listed when it was recorded.</span>` : ""}
       ${recheck > 0 ? `<p class="warning-text">${plural(recheck, "element is", "elements are")} new since then: check ${recheck === 1 ? "it" : "them"} and save again.</p>` : ""}
     </form>
@@ -1669,7 +1671,7 @@ async function sendManualReview(run, subject, label, data, key) {
       body: JSON.stringify({
         site_key: run.scan_target.site_key, environment: run.scan_target.environment, branch: run.scan_target.branch,
         subject, result, note: String(data.get("note") ?? "").trim() || undefined,
-        recorded_by: state.yourName || undefined,
+        recorded_by: state.yourName || undefined, checked_by: "person",
         // An undecided result covers the elements this run lists.
         scan_run_id: subject.startsWith("undecided:") ? run.id : undefined
       })
@@ -1719,6 +1721,59 @@ function renderMachineCheck(check) {
     return `<span class="pill">veraPDF: ${plural(check.failed_rules, "rule fails", "rules fail")}</span><span class="subtle">Listed with the findings, on this PDF.</span>`;
   }
   return `<span class="subtle">${escapeHtml(check.note ?? "Not machine-checked.")}</span>`;
+}
+
+// Pictures the scan took for the manual checks, and what an agent saw.
+function renderPackets(runId) {
+  const { totals, packets } = state.packets?.runId === runId ? state.packets : {};
+  if (!packets?.length) {
+    return "";
+  }
+  const names = { focus: "Focus when pressing Tab", reflow: "Page at 320 pixels wide", "alt-text": "Alt text" };
+  const seen = { problem: "Problem seen", no_problem_seen: "No problem seen", unclear: "Unclear" };
+  const looked = totals.packets - totals.left - totals.not_captured;
+  const order = { problem: 0, unclear: 1 };
+  const rank = (packet) => order[packet.verdict] ?? (packet.verdict == null && !packet.not_captured ? 2 : 3);
+  const sorted = [...packets].sort((left, right) => rank(left) - rank(right));
+  return `
+      <h4 id="pictures-title" tabindex="-1">Pictures for the manual checks</h4>
+      <p class="hint">${plural(totals.packets - totals.not_captured, "set", "sets")} of pictures from ${plural(totals.pages, "sample page", "sample pages")}. ${looked === 0 ? "No agent has looked at them yet." : `An agent has looked at ${looked}${totals.left > 0 ? `, and ${totals.left} ${totals.left === 1 ? "is" : "are"} left` : ""}. What it saw is not a result for the site: check a problem on the page before you report it.`}</p>
+      ${totals.left > 0 ? `<p>Ask your AI agent to review this run's pictures, or run this from the wcag-guide folder:</p>
+      <p>${renderCopyable(`npx wguide review --manual --run ${runId} --by "${isPersonName(state.yourName) ? state.yourName.replace(/["$`\\]/g, "") : "Your Name"}"`, "command")}</p>` : ""}
+      <ul class="review-list">${sorted.map((packet) => {
+        const name = names[packet.check_id] ?? packet.check_id;
+        const page = pathFromUrl(packet.page_url);
+        return `
+        <li>
+          <details data-open-key="packet-${escapeHtml(packet.id)}">
+            <summary>${escapeHtml(name)} (${escapeHtml(packet.criteria.join(", "))}), ${escapeHtml(page)}: ${packet.not_captured ? "no pictures" : seen[packet.verdict] ?? "not looked at yet"}</summary>
+            ${packet.not_captured ? `<p>${escapeHtml(packet.not_captured)}</p>` : ""}
+            ${packet.reason ? `<p>${escapeHtml(packet.reason)} <span class="subtle">Agent${packet.model ? ` (${escapeHtml(packet.model)})` : ""}</span></p>` : ""}
+            ${packet.verdict === "problem" ? `<button class="button-secondary button-inline" type="button" data-action="report-seen" data-packet-id="${escapeHtml(packet.id)}" aria-label="Report this problem: ${escapeHtml(name)}, ${escapeHtml(page)}">Report this problem</button>` : ""}
+            <div class="packet-pictures">${packet.image_urls.map((url, index) => `<a href="${escapeHtml(url)}" target="_blank" rel="noopener"><img src="${escapeHtml(url)}" loading="lazy" alt="${escapeHtml(name)}, ${escapeHtml(page)}, picture ${index + 1} of ${packet.image_urls.length}, full size in a new tab"></a>`).join("")}</div>
+          </details>
+        </li>`;
+      }).join("")}</ul>`;
+}
+
+function problemsSeen(runId) {
+  return state.packets?.runId === runId ? state.packets.totals?.problem ?? 0 : 0;
+}
+
+// Fills in the report form from what an agent saw. The person still reads
+// it, adds to it and sends it.
+function startReport(packetId) {
+  const packet = state.packets?.packets?.find((item) => item.id === packetId);
+  const form = document.querySelector("#report-issue-form");
+  if (!packet || !form) {
+    return;
+  }
+  form.closest("details").open = true;
+  form.elements.page_url.value = packet.page_url;
+  form.elements.criterion.value = packet.criteria[0] ?? "";
+  form.elements.description.value = packet.reason ?? "";
+  form.elements.description.focus();
+  announce("The report form is filled in from what the agent saw. Check it on the page before you send it.");
 }
 
 // PDFs and Office files linked from the pages checked. Axe cannot read them;
@@ -1825,8 +1880,8 @@ function renderReviewPanel() {
   const reported = review.reported_issues ?? [];
   return `
     <section class="panel panel-stack-gap" id="review-section" tabindex="-1" aria-labelledby="review-title">
-      <h3 id="review-title">Needs a person</h3>
-      <p class="hint">Automated rules catch some WCAG failures, not all. Below are elements axe could not judge on its own, then checks only a person can make. Neither counts as a finding. Record what you find: results are kept for the site and printed in its compliance report.</p>
+      <h3 id="review-title">Needs review</h3>
+      <p class="hint">Automated rules catch some WCAG failures, not all. Below are elements axe could not judge on its own, then checks automated rules cannot make. Neither counts as a finding. A person can record results here, or an agent with a browser can record them over MCP. Record what you find: results are kept for the site and printed in its compliance report.</p>
       ${renderRecordingAs()}
       ${review.collected === false
         ? '<p class="hint">This scan did not record what axe could not decide or which documents the pages link to. Run a new full scan to see them.</p>'
@@ -1834,6 +1889,7 @@ function renderReviewPanel() {
       ${keyboard ? `<h4>Keyboard check</h4><p class="hint">The scan pressed Tab through each page. Each group below is one kind of problem, listed page by page. They are strong hints, not certainties: check each on the page. Both are WCAG failures when confirmed.</p><ul class="review-list">${keyboard}</ul>` : ""}
       ${advisory ? `<h4>Best practice</h4><p class="hint">Not WCAG failures on their own, but each makes the page harder to use with a screen reader, and they often point at a failure.</p><ul class="review-list">${advisory}</ul>` : ""}
       ${renderDocuments(state.runDetail.documents ?? [])}`}
+      ${renderPackets(state.runDetail.run.id)}
       <h4>Reported by people and agents</h4>
       <p class="hint">Problems found by hand that the scan did not flag. They are printed in the compliance report.</p>
       ${reported.length > 0 ? `<ul class="review-list">${reported.map((issue) => `
@@ -2234,6 +2290,8 @@ function renderModal() {
             ${renderField({ form: "new-scan-form", label: "Max pages", name: "max_pages", value: form.max_pages, type: "number" })}
             ${renderField({ form: "new-scan-form", label: "Max depth", name: "max_depth", value: form.max_depth, type: "number" })}
             ${renderField({ form: "new-scan-form", label: "Retries", name: "retries", value: form.retries, type: "number" })}
+          </div>
+          <div class="check-group">
             <div class="field field-check">
               <input id="new-scan-form-dark_mode" name="dark_mode" type="checkbox" ${form.dark_mode ? "checked" : ""} aria-describedby="new-scan-form-dark_mode-hint">
               <label for="new-scan-form-dark_mode">Skip dark mode</label>
@@ -2242,7 +2300,13 @@ function renderModal() {
             <div class="field field-check">
               <input id="new-scan-form-check_pdfs_off" name="check_pdfs_off" type="checkbox" ${form.check_pdfs_off ? "checked" : ""} aria-describedby="new-scan-form-check_pdfs_off-hint">
               <label for="new-scan-form-check_pdfs_off">Skip PDF checks</label>
-              <p class="hint" id="new-scan-form-check_pdfs_off-hint">A full scan checks linked PDFs with veraPDF. Tick this to skip them; they stay on the list for a person to check.</p>
+              <p class="hint" id="new-scan-form-check_pdfs_off-hint">A full scan checks linked PDFs with veraPDF. Tick this to skip them; they stay on the list for review.</p>
+            </div>
+            <div class="field field-check">
+              <input id="new-scan-form-review_packets" name="review_packets" type="checkbox" ${form.review_packets ? "checked" : ""} aria-describedby="new-scan-form-review_packets-hint new-scan-form-review_packets-privacy">
+              <label for="new-scan-form-review_packets">Take pictures for the manual checks</label>
+              <p class="hint" id="new-scan-form-review_packets-hint">For an AI agent to look at afterwards. On up to 3 pages: each Tab press, the page as wide as a phone, and images beside their alt text.</p>
+              <p class="hint" id="new-scan-form-review_packets-privacy"><strong>The pictures are saved with the scan and sent to the AI model your agent uses. Leave this off if pages show private information.</strong></p>
             </div>
           </div>
           ${selectedProfile ? `
@@ -2526,6 +2590,7 @@ function openNewScanModal({ rescan = false } = {}) {
       retries: opts.retries ?? state.modal.newScan.retries,
       dark_mode: opts.dark_mode === false ? "on" : "",
       check_pdfs_off: opts.check_pdfs === false ? "on" : "",
+      review_packets: opts.review_packets === true ? "on" : "",
       path_allowlist: Array.isArray(opts.path_allowlist) ? opts.path_allowlist.join("\n") : state.modal.newScan.path_allowlist,
       path_denylist: Array.isArray(opts.path_denylist) ? opts.path_denylist.join("\n") : state.modal.newScan.path_denylist
     };
@@ -2705,6 +2770,7 @@ async function submitNewScan({ newTarget = false } = {}) {
           retries: Number.parseInt(form.retries, 10),
           ...(form.dark_mode ? { dark_mode: false } : {}),
           ...(form.check_pdfs_off ? { check_pdfs: false } : {}),
+          ...(form.review_packets ? { review_packets: true } : {}),
           path_allowlist: splitLines(form.path_allowlist),
           path_denylist: splitLines(form.path_denylist),
           query_param_allowlist: []
@@ -2812,7 +2878,10 @@ async function loadRunDetail({ background = false } = {}) {
         page: state.runDetail.findingsPage,
         page_size: state.runDetail.findingsPageSize
       })}`),
-      apiFetch(`/scan-runs/${runId}/review-items`).catch(() => null),
+      Promise.all([
+        apiFetch(`/scan-runs/${runId}/review-items`).catch(() => null),
+        apiFetch(`/scan-runs/${runId}/review-packets`).catch(() => null)
+      ]).then(([review, pictures]) => { state.packets = { runId, ...pictures }; return review; }),
       apiFetch(`/scan-runs/${runId}/documents`).catch(() => null),
       apiFetch(`/scan-runs/${runId}/hvt-groups${qs({
         group_level: state.runDetail.hvtGroupLevel,
@@ -3299,6 +3368,10 @@ function attachEvents() {
     }
 
     const action = target.dataset.action;
+    if (action === "report-seen") {
+      startReport(target.dataset.packetId);
+      return;
+    }
 
     if (action === "reported-fixed") {
       const id = target.dataset.issueId;

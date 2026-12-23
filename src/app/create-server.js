@@ -271,6 +271,35 @@ export function createRequestHandler({ service, healthcheck = null }) {
         return;
       }
 
+      const nextPacketMatch = url.pathname.match(/^\/scan-runs\/([0-9a-f-]+)\/review-packets\/next$/i);
+      if (request.method === "POST" && nextPacketMatch) {
+        sendJson(response, 200, await service.nextReviewPacket(nextPacketMatch[1], await readJson(request)));
+        return;
+      }
+
+      const packetsMatch = url.pathname.match(/^\/scan-runs\/([0-9a-f-]+)\/review-packets$/i);
+      if (request.method === "GET" && packetsMatch) {
+        sendJson(response, 200, await service.listReviewPackets(packetsMatch[1]));
+        return;
+      }
+
+      const verdictMatch = url.pathname.match(/^\/review-packets\/([0-9a-f-]{36})\/verdict$/i);
+      if (request.method === "PUT" && verdictMatch) {
+        sendJson(response, 200, await service.judgeReviewPacket(verdictMatch[1], await readJson(request)));
+        return;
+      }
+
+      const packetImageMatch = url.pathname.match(/^\/packet-images\/([0-9a-f-]{36})\.jpg$/i);
+      if (request.method === "GET" && packetImageMatch) {
+        const image = await service.getPacketImage(packetImageMatch[1]);
+        if (image == null) {
+          throw new ApiError(404, "not_found", "picture not found");
+        }
+        response.writeHead(200, { "content-type": "image/jpeg", "cache-control": "private, max-age=86400" });
+        response.end(image);
+        return;
+      }
+
       const evidenceImageMatch = url.pathname.match(/^\/evidence\/([0-9a-f-]{36})\.jpg$/i);
       if (request.method === "GET" && evidenceImageMatch) {
         const image = await service.getEvidenceImage(evidenceImageMatch[1]);

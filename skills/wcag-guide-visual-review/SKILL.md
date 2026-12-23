@@ -43,6 +43,16 @@ Lines only appear for `broken` and `unclear`, so the output stays short however 
 
 Keep running batches until it says `0 left`. Report the totals, and every `broken` or `unclear` you did not resolve, in your hand-off to the person. A problem the reviewer could not see, because it has no picture from before, is not reviewed; say so rather than skipping it silently.
 
+## The manual checks
+
+The same command looks at the pictures a scan took for the manual checks. The scan needs `scan_options.review_packets` set to true.
+
+```
+npx wguide review --manual --run <scan_run_id> --by "<person you work for>"
+```
+
+Run it until it says `0 left`. Confirm each `problem` on the page, then record it with `report_issue`. It covers sample pages, so do not record a pass for the site from it. Use `--retry-unclear` once if some were unclear. Without `pi` or `claude` on the machine, use the MCP tools `get_next_review_packet` and `record_packet_verdict`.
+
 ## Also check
 
 `get_scan_run_summary` → `run.outcome.pages_lost_text` lists lines a page no longer shows. The reviewer only sees the flagged elements, so text lost elsewhere on a page shows up there, not here.

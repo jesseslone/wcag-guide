@@ -552,3 +552,62 @@ test("veraPDF findings on a PDF are tracked like page findings, and resolve when
     await pool.end();
   }
 });
+
+test("in the database, an agent cannot replace or clear a person's review", { skip }, async () => {
+  const pool = new pg.Pool({ connectionString: databaseUrl });
+  try {
+    const repository = new PgRepository({ pool });
+    const target = await repository.upsertScanTarget({ site_key: `guard-${process.pid}-${Date.now()}`, environment: "test", branch: "main", base_url: "https://guard.test/" });
+    const review = (over) => ({ subject: "check:focus", result: "passes", note: null, recordedAt: new Date().toISOString(), recordedBy: "Sam Ortiz", checkedBy: "agent", model: "m1", covers: null, ...over });
+    assert.equal(await repository.deleteManualReview(target.id, "check:focus", { checkedBy: "agent" }), true, "nothing to clear is fine");
+    assert.equal(await repository.setManualReview(target.id, review()), true);
+    assert.equal(await repository.setManualReview(target.id, review({ result: "fails", checkedBy: "person", model: null })), true);
+    assert.equal(await repository.setManualReview(target.id, review()), false);
+    assert.equal(await repository.deleteManualReview(target.id, "check:focus", { checkedBy: "agent" }), false);
+    assert.equal((await repository.listManualReviews(target.id))[0].result, "fails");
+    assert.equal(await repository.deleteManualReview(target.id, "check:focus"), true);
+    await pool.query("DELETE FROM scan_targets WHERE id = $1", [target.id]);
+  } finally {
+    await pool.end();
+  }
+});
+
+
+test("in the database, packets are stored with their pictures, handed out in order, and closed after two tries", { skip }, async () => {
+  const pool = new pg.Pool({ connectionString: databaseUrl });
+  const repository = new PgRepository({ pool });
+  const target = await repository.upsertScanTarget({ site_key: `packets-${process.pid}-${Date.now()}`, environment: "test", branch: "main", base_url: "https://packets.test/" });
+  try {
+    const { rows: [{ id: runId }] } = await pool.query("INSERT INTO scan_runs (scan_target_id, mode, state) VALUES ($1, 'full', 'running') RETURNING id", [target.id]);
+    const packets = ["focus", "reflow"].map((check_id) => ({ check_id, page_url: "https://packets.test/", facts: { a: 1 }, images: [Buffer.from("one"), Buffer.from("two")], not_captured: null }));
+    packets.push({ check_id: "alt-text", page_url: "https://packets.test/", facts: {}, images: [], not_captured: "No images." });
+    const client = await pool.connect();
+    try {
+      const save = async (review_packets) => {
+        await client.query("BEGIN");
+        await persistScanResult(client, { scanRunId: runId, scanTargetId: target.id }, { ...result({ pages: ["https://packets.test/"] }), review_packets });
+        await client.query("COMMIT");
+      };
+      // Pictures that cannot be stored do not take the scan down with them.
+      await save([{ ...packets[0], facts: { name: "cut \ud83d" } }]);
+      assert.equal((await repository.getScanRun(runId)).run.state, "completed");
+      assert.equal((await repository.listReviewPackets(runId)).length, 0);
+      await save(packets);
+    } finally { client.release(); }
+    const listed = await repository.listReviewPackets(runId);
+    assert.deepEqual(listed.map((row) => [row.check_id, row.image_ids.length]), [["focus", 2], ["reflow", 2], ["alt-text", 0]]);
+    assert.equal((await repository.getPacketImage(listed[0].image_ids[1])).toString(), "two");
+    const take = () => repository.takeReviewPacket(runId, { maxGiven: 2, givenUp: "gave up" });
+    assert.equal(await take(), listed[0].id);
+    assert.equal(await repository.judgeReviewPacket(listed[0].id, { verdict: "problem", reason: "r", model: null, recordedBy: null, judgedAt: new Date().toISOString() }), runId);
+    assert.deepEqual([await take(), await take(), await take()], [listed[1].id, listed[1].id, null]);
+    assert.equal((await repository.listReviewPackets(runId))[1].verdict, "unclear");
+    await repository.retryUnclearPackets(runId);
+    assert.equal(await take(), listed[1].id);
+  } finally {
+    await pool.query("DELETE FROM pages WHERE scan_target_id = $1", [target.id]);
+    await pool.query("DELETE FROM scan_runs WHERE scan_target_id = $1", [target.id]);
+    await pool.query("DELETE FROM scan_targets WHERE id = $1", [target.id]);
+    await pool.end();
+  }
+});

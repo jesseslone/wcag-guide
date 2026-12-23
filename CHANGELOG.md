@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.4.0 — 2026-12-22
+
+### Fixed
+- Eleven MCP calls always failed with "is not a function" against a running app: the compliance report, review items, recording a manual review, reporting and updating issues, pictures of a finding, the rescan schedule, and cancelling and deleting a run. They work now, and the MCP tests go through the app's real HTTP API.
+
+### Breaking
+- `PUT /scan-targets/manual-reviews` requires `checked_by`, `person` or `agent`, with a result. The MCP tool fills in `agent`.
+
+### Added
+- Pictures for the manual checks. With "Take pictures for the manual checks" ticked, or `scan_options.review_packets: true`, a scan photographs up to 3 pages, the first in each part of the site: focus on each Tab press, the page 320 pixels wide, and images beside their alt text. It presses Tab, never Enter, and blocks any request that would send something. The pictures are saved with the scan and go to the model your agent uses, so it is off by default.
+- An agent judges those pictures in small pieces instead of driving a browser itself. `get_next_review_packet` hands out one question with its pictures, `record_packet_verdict` takes the answer, and each piece is given at most twice, so the work always ends and another agent can carry on. `wguide review --manual` does the same with a separate reviewer and prints one line per problem. A piece judged unclear can be tried once more.
+- The report and the dashboard show what the agent saw as a look at sample pages, never as a result for the site.
+- Each manual review records who made it: `checked_by` is `person` or `agent`, and an agent gives its `model`. The report and the dashboard say which, and the report counts agent results no person has confirmed.
+- A review recorded as an agent's cannot replace or clear one recorded as a person's.
+- On the run page, "Report this problem" fills in the report form from what an agent saw, and "Confirm as me" puts an agent's result under your name once you have checked it.
+- The report's summary says how many manual checks an agent recorded, marks each "agent, not confirmed", and points out a pass that the pictures contradict.
+- The agent guide has a method and a fixed limit for each manual check.
+
+### Changed
+- "Needs a person" is now "Needs review", and "Checks by a person" is now "Manual checks".
+- `wguide review --reviewer claude` works without `--model`, and may read only the folder its pictures are in. A reviewer that hangs is stopped after 4 minutes.
+- Database migrations 0027 and 0028. Existing reviews count as a person's. The app applies them at startup.
+
 ## 0.3.1 — 2026-12-22
 
 ### Added

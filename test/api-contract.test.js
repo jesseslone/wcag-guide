@@ -1135,11 +1135,11 @@ test("a result for what axe could not decide covers the elements listed then, an
 
     // A pass dismisses real candidates, so it says what was checked.
     const bare = await request("PUT", "/scan-targets/manual-reviews", {
-      ...identity, subject: "undecided:color-contrast", recorded_by: "Sam Ortiz", result: "passes", scan_run_id: older
+      ...identity, subject: "undecided:color-contrast", recorded_by: "Sam Ortiz", checked_by: "person", result: "passes", scan_run_id: older
     });
     assert.equal(bare.status, 400);
     const saved = await request("PUT", "/scan-targets/manual-reviews", {
-      ...identity, subject: "undecided:color-contrast", recorded_by: "Sam Ortiz", result: "passes",
+      ...identity, subject: "undecided:color-contrast", recorded_by: "Sam Ortiz", checked_by: "person", result: "passes",
       note: "Text sits on the dark end of the gradient", scan_run_id: older
     });
     assert.equal(saved.status, 200);
@@ -1249,7 +1249,7 @@ test("a name needs two words of two letters, and names already used are offered 
     assert.equal((await change("Jo Li")).status, 200);
     assert.equal((await change("Pat J Kim")).status, 200);
     const identity = { site_key: "example-gov", environment: "prod", branch: "main" };
-    await request("PUT", "/scan-targets/manual-reviews", { ...identity, subject: "check:keyboard", result: "passes", recorded_by: "Sam Ortiz" });
+    await request("PUT", "/scan-targets/manual-reviews", { ...identity, subject: "check:keyboard", result: "passes", recorded_by: "Sam Ortiz", checked_by: "person" });
     const people = await (await request("GET", "/people")).json();
     assert.deepEqual(people.names, ["Jo Li", "Pat J Kim", "Sam Ortiz"]);
   });
@@ -1259,10 +1259,10 @@ test("a person can record the result of a manual check, and the review list and 
   await withApi(async ({ request }) => {
     const identity = { site_key: "example-gov", environment: "prod", branch: "main" };
     const saved = await request("PUT", "/scan-targets/manual-reviews", {
-      ...identity, subject: "check:keyboard", recorded_by: "Sam Ortiz", result: "fails", note: "Menu traps focus"
+      ...identity, subject: "check:keyboard", recorded_by: "Sam Ortiz", checked_by: "person", result: "fails", note: "Menu traps focus"
     });
     assert.equal(saved.status, 200);
-    await request("PUT", "/scan-targets/manual-reviews", { ...identity, subject: "document:https://example.gov/a.pdf", recorded_by: "Sam Ortiz", result: "passes" });
+    await request("PUT", "/scan-targets/manual-reviews", { ...identity, subject: "document:https://example.gov/a.pdf", recorded_by: "Sam Ortiz", checked_by: "person", result: "passes" });
     const invalid = await request("PUT", "/scan-targets/manual-reviews", { ...identity, subject: "check:keyboard", result: "maybe" });
     assert.equal(invalid.status, 400);
 
@@ -1278,7 +1278,7 @@ test("a person can record the result of a manual check, and the review list and 
     const focus = report.manual_checks.find((check) => check.id === "focus");
     assert.equal(focus.result, null);
     const page = await (await request("GET", `/reports/compliance?${query}&format=html`)).text();
-    assert.match(page, /Checks by a person/);
+    assert.match(page, /Manual checks/);
     assert.match(page, /Menu traps focus/);
     assert.match(page, /1 of 9 checks recorded/);
   });
@@ -1331,12 +1331,12 @@ test("the portfolio says how old each scan is, what changed, and when the next s
 test("a failed manual check needs a note, a result can be cleared, and the report summarises them", async () => {
   await withApi(async ({ request }) => {
     const identity = { site_key: "example-gov", environment: "prod", branch: "main" };
-    const noNote = await request("PUT", "/scan-targets/manual-reviews", { ...identity, subject: "check:focus", recorded_by: "Sam Ortiz", result: "fails" });
+    const noNote = await request("PUT", "/scan-targets/manual-reviews", { ...identity, subject: "check:focus", recorded_by: "Sam Ortiz", checked_by: "person", result: "fails" });
     assert.equal(noNote.status, 400);
-    await request("PUT", "/scan-targets/manual-reviews", { ...identity, subject: "check:focus", recorded_by: "Sam Ortiz", result: "fails", note: "Focus ring hidden in nav" });
-    await request("PUT", "/scan-targets/manual-reviews", { ...identity, subject: "undecided:color-contrast", recorded_by: "Sam Ortiz", result: "passes", note: "Checked the hero gradient" });
-    await request("PUT", "/scan-targets/manual-reviews", { ...identity, subject: "check:media", recorded_by: "Sam Ortiz", result: "passes" });
-    const cleared = await request("PUT", "/scan-targets/manual-reviews", { ...identity, subject: "check:media", result: null });
+    await request("PUT", "/scan-targets/manual-reviews", { ...identity, subject: "check:focus", recorded_by: "Sam Ortiz", checked_by: "person", result: "fails", note: "Focus ring hidden in nav" });
+    await request("PUT", "/scan-targets/manual-reviews", { ...identity, subject: "undecided:color-contrast", recorded_by: "Sam Ortiz", checked_by: "person", result: "passes", note: "Checked the hero gradient" });
+    await request("PUT", "/scan-targets/manual-reviews", { ...identity, subject: "check:media", recorded_by: "Sam Ortiz", checked_by: "person", result: "passes" });
+    const cleared = await request("PUT", "/scan-targets/manual-reviews", { ...identity, subject: "check:media", result: null, checked_by: "person" });
     assert.equal(cleared.status, 200);
 
     const query = "site_key=example-gov&environment=prod&branch=main";
@@ -1344,7 +1344,7 @@ test("a failed manual check needs a note, a result can be cleared, and the repor
     assert.equal(report.manual_checks.find((check) => check.id === "media").result, null);
     assert.deepEqual(report.undecided_reviews.map((item) => [item.rule_id, item.result]), [["color-contrast", "passes"]]);
     const page = await (await request("GET", `/reports/compliance?${query}&format=html`)).text();
-    assert.match(page, /Checks by a person: 1 fails \(Focus order and visibility\), 8 not checked\./);
+    assert.match(page, /Manual checks: 1 fails \(Focus order and visibility\), 8 not checked\./);
     assert.match(page, /Checked the hero gradient/);
   });
 });
@@ -1375,7 +1375,7 @@ test("ignoring a finding names who decided, and the report shows who decided and
     assert.equal(named.status_history[0].changed_by, "Dana Lee");
 
     const identity = { site_key: "example-gov", environment: "prod", branch: "main" };
-    await request("PUT", "/scan-targets/manual-reviews", { ...identity, subject: "check:keyboard", result: "passes", recorded_by: "Sam Ortiz" });
+    await request("PUT", "/scan-targets/manual-reviews", { ...identity, subject: "check:keyboard", result: "passes", recorded_by: "Sam Ortiz", checked_by: "person" });
 
     const query = "site_key=example-gov&environment=prod&branch=main";
     const report = await (await request("GET", `/reports/compliance?${query}`)).json();
@@ -1414,7 +1414,7 @@ test("claims a person answers for need a real name: marking fixed, ignoring, and
     const identity = { site_key: "example-gov", environment: "prod", branch: "main" };
     const anonymousCheck = await request("PUT", "/scan-targets/manual-reviews", { ...identity, subject: "check:keyboard", result: "passes" });
     assert.equal(anonymousCheck.status, 400);
-    const namedCheck = await request("PUT", "/scan-targets/manual-reviews", { ...identity, subject: "check:keyboard", result: "passes", recorded_by: "Pat Kim" });
+    const namedCheck = await request("PUT", "/scan-targets/manual-reviews", { ...identity, subject: "check:keyboard", result: "passes", recorded_by: "Pat Kim", checked_by: "person" });
     assert.equal(namedCheck.status, 200);
 
     const page = await (await request("GET", "/reports/compliance?site_key=example-gov&environment=prod&branch=main&format=html")).text();
@@ -1493,21 +1493,21 @@ test("an element axe could not decide can get its own result, and the report lis
     const seventh = listed.items[0].elements[6];
     assert.equal(seventh.subject, "element:color-contrast https://example.gov/p7 #hero7");
 
-    const bare = await request("PUT", "/scan-targets/manual-reviews", { ...identity, subject: seventh.subject, recorded_by: "Sam Ortiz", result: "fails" });
+    const bare = await request("PUT", "/scan-targets/manual-reviews", { ...identity, subject: seventh.subject, recorded_by: "Sam Ortiz", checked_by: "person", result: "fails" });
     assert.equal(bare.status, 400, "a failure says what fails");
     const saved = await request("PUT", "/scan-targets/manual-reviews", {
-      ...identity, subject: seventh.subject, recorded_by: "Sam Ortiz", result: "fails", note: "White text on the light end"
+      ...identity, subject: seventh.subject, recorded_by: "Sam Ortiz", checked_by: "person", result: "fails", note: "White text on the light end"
     });
     assert.equal(saved.status, 200);
     await request("PUT", "/scan-targets/manual-reviews", {
-      ...identity, subject: listed.items[0].elements[0].subject, recorded_by: "Sam Ortiz", result: "passes"
+      ...identity, subject: listed.items[0].elements[0].subject, recorded_by: "Sam Ortiz", checked_by: "person", result: "passes"
     });
 
     const report = await (await request("GET", "/reports/compliance?site_key=example-gov&environment=prod&branch=main")).json();
     assert.deepEqual(report.undecided_reviews[0].element_results, { passes: 1, fails: 1, not_applicable: 0 });
     const page = await (await request("GET", "/reports/compliance?site_key=example-gov&environment=prod&branch=main&format=html")).text();
     assert.match(page, /Checked one by one: 1 passed, 1 failed\./);
-    assert.match(page, /<caption>Elements a person found failing<\/caption>/);
+    assert.match(page, /<caption>Elements found failing on review<\/caption>/);
     assert.match(page, /<td class="mono">#hero7<\/td>/);
     assert.match(page, /White text on the light end/);
   });
@@ -1624,5 +1624,69 @@ test("a scan can turn PDF checks off; check_pdfs must be true or false", async (
     const ok = await request("POST", "/scan-runs", { scan_target, scan_options: { check_pdfs: false } });
     assert.equal(ok.status, 202);
     assert.equal((await ok.json()).run.scan_options.check_pdfs, false);
+  });
+});
+
+test("a review says whether a person or an agent made it, and the report shows which", async () => {
+  await withApi(async ({ request }) => {
+    const identity = { site_key: "example-gov", environment: "prod", branch: "main" };
+    const bad = await request("PUT", "/scan-targets/manual-reviews", { ...identity, subject: "check:keyboard", result: "passes", recorded_by: "Sam Ortiz", checked_by: "robot" });
+    assert.equal(bad.status, 400);
+    assert.match((await bad.json()).error.message, /checked_by/);
+
+    const agent = await (await request("PUT", "/scan-targets/manual-reviews", {
+      ...identity, subject: "check:keyboard", result: "passes", recorded_by: "Sam Ortiz", checked_by: "agent", model: "vision-model-1"
+    })).json();
+    assert.equal(agent.manual_review.checked_by, "agent");
+    assert.equal(agent.manual_review.model, "vision-model-1");
+    const person = await (await request("PUT", "/scan-targets/manual-reviews", { ...identity, subject: "check:focus", result: "passes", recorded_by: "Sam Ortiz", checked_by: "person" })).json();
+    assert.equal(person.manual_review.checked_by, "person");
+
+    const query = "site_key=example-gov&environment=prod&branch=main";
+    const report = await (await request("GET", `/reports/compliance?${query}`)).json();
+    assert.equal(report.manual_checks.find((check) => check.id === "keyboard").checked_by, "agent");
+    const page = await (await request("GET", `/reports/compliance?${query}&format=html`)).text();
+    assert.match(page, /Agent \(vision-model-1\) for Sam Ortiz/);
+    assert.match(page, /1 of 2 recorded results came from an agent; no person has confirmed them\./);
+    assert.doesNotMatch(page, /Checks only a person can make/);
+  });
+});
+
+test("an agent cannot replace or clear a person's review; a person can replace an agent's", async () => {
+  await withApi(async ({ request }) => {
+    const base = { site_key: "example-gov", environment: "prod", branch: "main", subject: "check:keyboard", recorded_by: "Sam Ortiz" };
+    const put = (body) => request("PUT", "/scan-targets/manual-reviews", { ...base, ...body });
+    assert.equal((await put({ result: "passes", checked_by: "agent", model: "m1" })).status, 200);
+    assert.equal((await put({ result: "passes", checked_by: "agent", model: "m2" })).status, 200, "an agent may update an agent's");
+    assert.equal((await put({ result: "fails", note: "Menu traps focus" })).status, 400, "it has to say who checked");
+    assert.equal((await put({ result: "fails", note: "Menu traps focus", checked_by: "person" })).status, 200);
+    for (const result of ["passes", null]) {
+      const refused = await put({ result, checked_by: "agent", model: "m1" });
+      assert.equal(refused.status, 409);
+      assert.match((await refused.json()).error.message, /person/);
+    }
+    const review = await (await request("GET", "/scan-runs/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2/review-items")).json();
+    assert.equal(review.recorded["check:keyboard"].result, "fails");
+    assert.equal(review.recorded["check:keyboard"].checked_by, "person");
+  });
+});
+
+test("the report shows an agent's look at sample pages apart from the checks, and says it is a sample", async () => {
+  await withApi(async ({ request, repository }) => {
+    repository.reviewPackets.push({
+      id: "99999999-9999-4999-8999-999999999991", scan_run_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2", check_id: "focus", page_url: "https://example.gov/home",
+      position: 0, facts: {}, images: [], verdict: "problem", reason: "Row 2 <b>looks</b> the same", model: "m1", recorded_by: "Sam Ortiz"
+    });
+    const page = await (await request("GET", "/reports/compliance?site_key=example-gov&environment=prod&branch=main&format=html")).text();
+    assert.match(page, /This is a sample, not a result for the site/);
+    assert.match(page, /Row 2 &lt;b&gt;looks/);
+    assert.match(page, /Agent \(m1\) for Sam Ortiz/);
+    assert.match(page, /0 of 9 checks recorded/);
+
+    // An agent's pass that its own pictures contradict does not read as a pass.
+    await request("PUT", "/scan-targets/manual-reviews", { site_key: "example-gov", environment: "prod", branch: "main", subject: "check:focus", result: "passes", recorded_by: "Sam Ortiz", checked_by: "agent", model: "m1" });
+    const after = await (await request("GET", "/reports/compliance?site_key=example-gov&environment=prod&branch=main&format=html")).text();
+    assert.match(after, /Manual checks: 1 passes or does not apply, 8 not checked\. That one was recorded by an agent and not confirmed by a person\./);
+    assert.match(after, /Passes \(agent, not confirmed\) But an agent saw a problem in the pictures of 1 sample page, listed below\./);
   });
 });

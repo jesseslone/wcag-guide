@@ -283,4 +283,67 @@ export class HttpServiceClient {
       }
     });
   }
+
+  async cancelScanRun(scanRunId) {
+    return this.request("POST", `/scan-runs/${scanRunId}/cancel`, { body: {} });
+  }
+
+  async deleteScanRun(scanRunId, deletedBy) {
+    return this.request("DELETE", `/scan-runs/${scanRunId}`, { query: { deleted_by: deletedBy } });
+  }
+
+  async complianceReport(query) {
+    return this.request("GET", "/reports/compliance", { query });
+  }
+
+  async listRunReviewItems(scanRunId) {
+    return this.request("GET", `/scan-runs/${scanRunId}/review-items`);
+  }
+
+  async listRunDocuments(scanRunId) {
+    return this.request("GET", `/scan-runs/${scanRunId}/documents`);
+  }
+
+  async setManualReview(body) {
+    return this.request("PUT", "/scan-targets/manual-reviews", { body });
+  }
+
+  async setRescanSchedule(body) {
+    return this.request("PUT", "/scan-targets/schedule", { body });
+  }
+
+  async reportIssue(body) {
+    return this.request("POST", "/scan-targets/reported-issues", { body });
+  }
+
+  async updateReportedIssue({ id, ...body }) {
+    return this.request("PUT", `/reported-issues/${encodeURIComponent(id)}`, { body });
+  }
+
+  async getFindingEvidence(findingId) {
+    return (await this.request("GET", `/findings/${findingId}/evidence`)).shots;
+  }
+
+  async nextReviewPacket(scanRunId, body = {}) {
+    return this.request("POST", `/scan-runs/${scanRunId}/review-packets/next`, { body });
+  }
+
+  async judgeReviewPacket(id, body) {
+    return this.request("PUT", `/review-packets/${id}/verdict`, { body });
+  }
+
+  async getPacketImage(imageId) {
+    return this.image(`/packet-images/${imageId}.jpg`);
+  }
+
+  async getEvidenceImage(evidenceId) {
+    return this.image(`/evidence/${evidenceId}.jpg`);
+  }
+
+  // Always after a request that found which address answers. A picture that
+  // cannot be read is left out, as one never taken is.
+  async image(path) {
+    const response = await this.fetchImpl(new URL(`${this.activeBaseUrl}${path}`));
+    return response.ok ? Buffer.from(await response.arrayBuffer()) : null;
+  }
 }

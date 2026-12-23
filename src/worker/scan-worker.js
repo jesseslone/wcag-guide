@@ -6,6 +6,10 @@ import { extractLinksFromHtml } from "./link-extractor.js";
 import { createNoopScannerAdapter } from "./scanner-adapters.js";
 import { HttpStatusError, StopScanError, ThrottledError, createHostGate, parseRobots } from "./politeness.js";
 import { PDF_UA_PROFILE, checkPdfs } from "./pdf-check.js";
+import { packetChecks } from "./review-packets.js";
+
+// Pages photographed for the manual checks in one scan.
+const PACKET_PAGES = 3;
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -361,6 +365,29 @@ export async function executeScanJob(job, dependencies = {}) {
       }
     }
   }
+  // Pictures for the manual checks, from the first page in each part of the
+  // site. Pages of one part mostly share a template.
+  const reviewPackets = [];
+  const packetParts = new Set();
+  async function photographForReview(pageUrl) {
+    const part = job.mode === "page" ? pageUrl : new URL(pageUrl).pathname.split("/")[1] ?? "";
+    if (packetParts.has(part) || packetParts.size >= PACKET_PAGES) return;
+    packetParts.add(part);
+    try {
+      for (const packet of await scanner.reviewPackets()) {
+        reviewPackets.push({ ...packet, page_url: pageUrl });
+      }
+    } catch (error) {
+      // Only a window stuck at the wrong size makes later pages wrong.
+      if (error instanceof StopScanError) {
+        stopReason = error.message;
+        return;
+      }
+      for (const checkId of packetChecks) {
+        reviewPackets.push({ check_id: checkId, page_url: pageUrl, facts: {}, images: [], not_captured: `The pictures failed: ${String(error?.message ?? error).split("\n")[0].slice(0, 200)}` });
+      }
+    }
+  }
   const missingStyles = [];
   let stopReason = null;
   const normalizationOptions = normalizeJobOptions(job);
@@ -614,6 +641,11 @@ export async function executeScanJob(job, dependencies = {}) {
         }
       }
 
+      // Last of all: it presses Tab and resizes the window.
+      if (job.scan_options.review_packets === true && typeof scanner.reviewPackets === "function") {
+        await photographForReview(queueItem.normalizedUrl);
+      }
+
       summary.findings_total = findings.length;
 
       // A page rescan checks the pages it names and nothing they link to.
@@ -718,6 +750,7 @@ export async function executeScanJob(job, dependencies = {}) {
     pages: visitedPages,
     findings,
     review_items: reviewItems,
+    review_packets: reviewPackets,
     documents: [...documents.values()],
     // PDFs veraPDF checked: their findings are complete for this run.
     checked_documents: checkedDocuments,

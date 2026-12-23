@@ -96,6 +96,18 @@ Crawling is paced per host. These settings pass through `docker-compose.yml`:
 
 `./scripts/dev/up.sh --headless` starts the stack with a headless worker.
 
+### Pictures for the manual checks
+
+Automated rules cannot tell whether focus is easy to see or whether alt text fits its picture. Tick **Take pictures for the manual checks** on a new scan and it photographs up to 3 pages: focus on each Tab press, the page 320 pixels wide, and images beside their alt text. It presses Tab but submits nothing.
+
+An agent that can see then judges them one small piece at a time, through the MCP tool `get_next_review_packet` or with:
+
+```sh
+npx wguide review --manual --run <scan_run_id> --by "Your Name"
+```
+
+The report shows what the agent saw as a look at sample pages, not as a result for the site. The pictures go to whichever model your reviewer uses, so leave this off for pages that show private information.
+
 ### Linked PDFs
 
 A full scan lists the PDFs and Office files its pages link to. It downloads each PDF through the same per-host pacing as pages, and the veraPDF service checks it against PDF/UA-1. veraPDF reports every failing object; the worker keeps one finding per failed rule, on the PDF, so a long PDF does not produce thousands. Rules map to WCAG where one fits: missing tags to 1.3.1, a missing title to 2.4.2, a missing language to 3.1.1, figures without alt text to 1.1.1.
@@ -165,6 +177,8 @@ Agents should call `get_usage_guide` first. It returns [docs/agent-guide.md](doc
 | `get_scan_run_hvt_groups` | High-value target grouping for a run |
 | `get_finding_detail` | Evidence and status history for a finding |
 | `get_finding_evidence` | Pictures of a finding's problem across scans, as image content, for checking a fix by eye |
+| `get_next_review_packet` | The next small piece of the manual checks to judge: one question, its facts and up to 4 pictures. Ends by itself |
+| `record_packet_verdict` | What you saw in that piece: `problem`, `no_problem_seen` or `unclear`, with a reason |
 | `update_finding_status` | Update a finding's remediation status. Every change needs `changed_by`, the name of who decided. `also_finding_ids` applies it to findings with the same cause |
 | `trigger_page_rescan` | Re-scan a single page |
 | `trigger_path_rescan` | Re-scan all pages under a path prefix |
@@ -172,9 +186,9 @@ Agents should call `get_usage_guide` first. It returns [docs/agent-guide.md](doc
 | `cancel_scan_run` | Cancel a queued or running scan |
 | `delete_scan_run` | Delete a finished run whose results are wrong, with `deleted_by`. The next run is relabelled without it |
 | `get_compliance_report` | Summarise a site against ADA Title II, with a link to the printable report |
-| `list_review_items` | What axe could not decide on a run, and the checks only a person can make |
+| `list_review_items` | What axe could not decide on a run, and the checks automated rules cannot make |
 | `set_rescan_schedule` | Rescan a site every N days, or stop |
-| `record_manual_review` | Record a person's result for a manual check, a document or an undecided rule, with `recorded_by`. An undecided result covers the elements listed then |
+| `record_manual_review` | Record the result of a manual check, a document or an undecided rule, with `recorded_by`. Recorded as an agent's review (with `model`) unless `checked_by` is `person`; the report shows which. An undecided result covers the elements listed then |
 | `report_issue` | Record a problem the scan missed, found by a person or agent, with `reported_by` |
 | `update_reported_issue` | Mark a reported problem fixed or not an issue, with `updated_by` |
 

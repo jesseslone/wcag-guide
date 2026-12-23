@@ -94,6 +94,8 @@ export class InMemoryRepository {
     this.documents = (initialState.documents ?? []).map(clone);
     this.runPages = (initialState.runPages ?? []).map(clone);
     this.evidence = (initialState.evidence ?? []).map(clone);
+    // Each image is { id, image } with the picture in base64.
+    this.reviewPackets = (initialState.reviewPackets ?? []).map(clone);
     this.options = {
       failStatusUpdateTransaction: false,
       ...options
@@ -137,6 +139,49 @@ export class InMemoryRepository {
           finding_id: after.findingId ?? null
         };
       });
+  }
+
+  async listReviewPackets(scanRunId) {
+    return this.reviewPackets
+      .filter((row) => row.scan_run_id === scanRunId)
+      .sort((left, right) => left.position - right.position)
+      .map(({ images, ...row }) => clone({ ...row, image_ids: (images ?? []).map((image) => image.id) }));
+  }
+
+  async takeReviewPacket(scanRunId, { maxGiven, givenUp }) {
+    const waiting = () => this.reviewPackets
+      .filter((row) => row.scan_run_id === scanRunId && row.verdict == null && row.not_captured == null)
+      .sort((left, right) => (left.times_given ?? 0) - (right.times_given ?? 0) || left.position - right.position);
+    for (const row of waiting()) {
+      if ((row.times_given ?? 0) >= maxGiven) {
+        Object.assign(row, { verdict: "unclear", reason: givenUp });
+      }
+    }
+    const next = waiting()[0];
+    if (!next) return null;
+    next.times_given = (next.times_given ?? 0) + 1;
+    return next.id;
+  }
+
+  async retryUnclearPackets(scanRunId) {
+    for (const row of this.reviewPackets) {
+      if (row.scan_run_id === scanRunId && row.verdict === "unclear" && !row.retried) {
+        Object.assign(row, { verdict: null, reason: null, model: null, recorded_by: null, judged_at: null, times_given: 0, retried: true });
+      }
+    }
+  }
+
+  async judgeReviewPacket(id, { givenUp, verdict, reason, model, recordedBy, judgedAt }) {
+    const row = this.reviewPackets.find((candidate) => candidate.id === id && candidate.not_captured == null
+      && (candidate.verdict == null || (candidate.verdict === "unclear" && candidate.reason === givenUp)));
+    if (!row) return null;
+    Object.assign(row, { verdict, reason, model, recorded_by: recordedBy, judged_at: judgedAt });
+    return row.scan_run_id;
+  }
+
+  async getPacketImage(imageId) {
+    const image = this.reviewPackets.flatMap((row) => row.images ?? []).find((candidate) => candidate.id === imageId);
+    return image ? Buffer.from(image.image, "base64") : null;
   }
 
   async getEvidenceImage(evidenceId) {
@@ -207,17 +252,29 @@ export class InMemoryRepository {
       .map(mapScanTarget);
   }
 
-  async setManualReview(scanTargetId, review) {
-    this.manualReviews = (this.manualReviews ?? []).filter(
-      (item) => !(item.scanTargetId === scanTargetId && item.subject === review.subject)
+  personReviewed(scanTargetId, subject) {
+    return (this.manualReviews ?? []).some(
+      (item) => item.scanTargetId === scanTargetId && item.subject === subject && (item.checkedBy ?? "person") === "person"
     );
-    this.manualReviews.push({ scanTargetId, ...clone(review) });
   }
 
-  async deleteManualReview(scanTargetId, subject) {
+  async setManualReview(scanTargetId, review) {
+    if (review.checkedBy === "agent" && this.personReviewed(scanTargetId, review.subject)) {
+      return false;
+    }
+    await this.deleteManualReview(scanTargetId, review.subject);
+    this.manualReviews.push({ scanTargetId, ...clone(review) });
+    return true;
+  }
+
+  async deleteManualReview(scanTargetId, subject, { checkedBy = "person" } = {}) {
+    if (checkedBy === "agent" && this.personReviewed(scanTargetId, subject)) {
+      return false;
+    }
     this.manualReviews = (this.manualReviews ?? []).filter(
       (item) => !(item.scanTargetId === scanTargetId && item.subject === subject)
     );
+    return true;
   }
 
   async createReportedIssue(scanTargetId, issue) {

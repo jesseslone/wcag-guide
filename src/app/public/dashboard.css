@@ -1292,6 +1292,33 @@ main:focus,
   padding-left: 1.2rem;
 }
 
+.review-list li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.check-group {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.packet-pictures {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.packet-pictures img {
+  display: block;
+  max-width: 100%;
+  width: 320px;
+  height: auto;
+  border: 1px solid var(--border, currentColor);
+}
+
 .callout {
   border-left: 4px solid var(--accent);
   padding: 0.5rem 0.75rem;
@@ -1332,7 +1359,7 @@ main:focus,
   margin-top: 0.3rem;
 }
 
-.review-form input[name="note"] {
+.review-form textarea[name="note"] {
   flex: 1 1 16rem;
   min-width: 0;
 }
@@ -1376,6 +1403,7 @@ main:focus,
 
 /* Inputs outside .field (manual-check rows, the name dialog) get the same
    look, and placeholders use the readable muted colour in every theme. */
+.review-form textarea,
 .review-form input,
 .review-form select {
   border: 1px solid var(--line);

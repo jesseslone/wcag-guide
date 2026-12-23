@@ -353,7 +353,8 @@ export function buildRepository(options = {}) {
         changedAt: "2026-03-10T12:00:00.000Z"
       }
     ].concat(state.statusEvents ?? []),
-    documents: state.documents ?? []
+    documents: state.documents ?? [],
+    reviewPackets: state.reviewPackets ?? []
   }, options);
 }
 

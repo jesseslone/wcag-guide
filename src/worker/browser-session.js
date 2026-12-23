@@ -3,6 +3,7 @@
 // mode the window is visible, and a blocked page waits for the person at the
 // keyboard to clear it instead of failing.
 
+import { packetChecks, takeReviewPackets } from "./review-packets.js";
 import os from "node:os";
 import path from "node:path";
 import { execFile } from "node:child_process";
@@ -86,9 +87,16 @@ export function createBrowserSession({
         args: ["--hide-crash-restore-bubble", "--window-position=0,0", `--window-size=${size.width},${size.height + 140}`]
       });
       const page = context.pages()[0] ?? await context.newPage();
-      return { ...modules, page, close: () => context.close() };
+      return { ...modules, page, context, close: () => context.close() };
     })();
     return sessionPromise;
+  }
+
+  async function replacePage() {
+    const current = await session();
+    const old = current.page;
+    current.page = await current.context.newPage();
+    await Promise.race([old.close().catch(() => {}), new Promise((resolve) => setTimeout(resolve, 5000))]);
   }
 
   // Waits for the person to clear a block in the window: a main-frame load
@@ -384,6 +392,36 @@ export function createBrowserSession({
           rule_tags: ["wcag2aa", "wcag247", "cat.keyboard"]
         }))
       ];
+    },
+
+    // Pictures and facts for the manual checks. Run it last of all.
+    async reviewPackets({ timeLimitMs = 60000, graceMs = 15000, ...options } = {}) {
+      const { page } = await session();
+      let timer;
+      const hung = new Promise((resolve, reject) => {
+        timer = setTimeout(() => reject(new Error("The page stopped responding while it was being photographed.")), timeLimitMs + graceMs);
+      });
+      const taking = takeReviewPackets(page, { timeLimitMs, ...options });
+      taking.catch(() => {});
+      try {
+        return await Promise.race([taking, hung]);
+      } catch (error) {
+        // A hung or crashed page, or one stuck at phone width, would spoil
+        // the pages after it: carry on in a new one.
+        try {
+          await replacePage();
+        } catch (failure) {
+          throw new StopScanError(`The browser page could not be replaced after it failed: ${failure.message}`);
+        }
+        return packetChecks.map((checkId) => ({ check_id: checkId, facts: {}, images: [], not_captured: error.message.split("\n")[0].slice(0, 300) }));
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+
+    async pageWidth() {
+      const { page } = await session();
+      return page.evaluate(() => window.innerWidth);
     },
 
     // The text a person sees on the loaded page, for spotting a fix that

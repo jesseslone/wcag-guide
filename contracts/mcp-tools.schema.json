@@ -1310,7 +1310,7 @@
         {
           "name": "record_manual_review",
           "title": "Record Manual Review",
-          "description": "Record what a person found when checking something axe cannot: a manual check (subject check:<id>, ids from list_review_items manual_checks), a linked document (document:<url>) an undecided rule (undecided:<rule_id>), or one element of it (element:<rule_id> <page url> <selector>, the subject list_review_items gives each element). Result is passes, fails or not_applicable. Only record what a person actually checked.",
+          "description": "Record the result of checking something axe cannot: a manual check (subject check:<id>, ids from list_review_items manual_checks), a linked document (document:<url>), an undecided rule (undecided:<rule_id>), or one element of it (element:<rule_id> <page url> <selector>, the subject list_review_items gives each element). Result is passes, fails or not_applicable. Record only what was actually checked. By default the review is recorded as yours, an agent's: give model. If you are passing on a check a person made, set checked_by to person.",
           "read_only": false,
           "input_schema": {
             "type": "object",
@@ -1359,7 +1359,17 @@
               "recorded_by": {
                 "type": "string",
                 "maxLength": 120,
-                "description": "Required with a result: the name of the person who made the check, as a first and last name or an email."
+                "description": "Required with a result: the person who made the check, or who you are working for when you made it, as a first and last name or an email."
+              },
+              "checked_by": {
+                "type": "string",
+                "enum": ["agent", "person"],
+                "description": "Who made the check. Defaults to agent over MCP. The report shows agent results apart, as not yet confirmed by a person."
+              },
+              "model": {
+                "type": "string",
+                "maxLength": 120,
+                "description": "With checked_by agent: the model that made the check, as the report should name it."
               },
               "scan_run_id": {
                 "type": "string",
@@ -1397,6 +1407,41 @@
               }
             }
           }
+        },
+        {
+          "name": "get_next_review_packet",
+          "title": "Get next review packet",
+          "description": "The next small piece of the manual checks to judge: one check on one page, as a question, facts and up to 4 pictures. No browser needed; you must be able to see images. Judge it, call record_packet_verdict, and ask again until packet is null. Each packet is given at most twice, so this always ends, and it carries on where the last agent stopped. Needs a scan run with scan_options.review_packets true.",
+          "read_only": false,
+          "input_schema": {"type": "object", "additionalProperties": false, "required": ["scan_run_id"], "properties": {
+            "scan_run_id": {"type": "string", "format": "uuid"},
+            "retry_unclear": {"type": "boolean", "description": "Put packets judged unclear back in the queue first. Use it once, not on every call."}
+          }},
+          "output_schema": {"type": "object", "additionalProperties": false, "required": ["generated_at", "packet", "totals", "next"], "properties": {
+            "generated_at": {"type": "string", "format": "date-time"},
+            "packet": {"type": ["object", "null"]},
+            "totals": {"type": "object", "additionalProperties": false, "properties": {"packets": {"type": "integer"}, "pages": {"type": "integer"}, "problem": {"type": "integer"}, "no_problem_seen": {"type": "integer"}, "unclear": {"type": "integer"}, "not_captured": {"type": "integer"}, "left": {"type": "integer"}}},
+            "next": {"type": "string"}
+          }}
+        },
+        {
+          "name": "record_packet_verdict",
+          "title": "Record packet verdict",
+          "description": "Record what you saw in one packet from get_next_review_packet. problem: you can point at the row or picture. no_problem_seen: you looked at all of it. unclear: the pictures do not settle it. The report shows these as an agent's look at sample pages, never as a pass for the site. Confirm a problem on the page before you use report_issue for it.",
+          "read_only": false,
+          "input_schema": {"type": "object", "additionalProperties": false, "required": ["packet_id", "verdict", "reason"], "properties": {
+            "packet_id": {"type": "string", "format": "uuid"},
+            "verdict": {"type": "string", "enum": ["problem", "no_problem_seen", "unclear"]},
+            "reason": {"type": "string", "maxLength": 1000, "description": "What you saw, with the row or image numbers."},
+            "model": {"type": "string", "maxLength": 120, "description": "The model that looked."},
+            "recorded_by": {"type": "string", "maxLength": 120, "description": "Who you are working for."}
+          }},
+          "output_schema": {"type": "object", "additionalProperties": false, "required": ["generated_at", "packet_id", "verdict", "totals"], "properties": {
+            "generated_at": {"type": "string", "format": "date-time"},
+            "packet_id": {"type": "string"},
+            "verdict": {"type": "string"},
+            "totals": {"type": "object", "additionalProperties": false, "properties": {"packets": {"type": "integer"}, "pages": {"type": "integer"}, "problem": {"type": "integer"}, "no_problem_seen": {"type": "integer"}, "unclear": {"type": "integer"}, "not_captured": {"type": "integer"}, "left": {"type": "integer"}}}
+          }}
         },
         {
           "name": "get_finding_evidence",
@@ -1729,6 +1774,10 @@
         "dark_mode": {
           "type": "boolean",
           "description": "Checking pages in the dark colour scheme (prefers-color-scheme: dark). Left out, a page is checked again in dark only if it looks different there. true always checks; false never does. Problems found only in dark mode say so."
+        },
+        "review_packets": {
+          "type": "boolean",
+          "description": "Collect pictures for the manual checks on up to 3 pages, the first in each part of the site: focus on each Tab press, the page 320 pixels wide, and images beside their alt text. Off unless true. Presses Tab but never Enter, and submits nothing. The pictures show whatever the page shows, so leave it off for pages with private information. Judge them with get_next_review_packet."
         },
         "check_pdfs": {
           "type": "boolean",

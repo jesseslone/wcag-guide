@@ -84,7 +84,7 @@ npx wcag-guide mcp</code></pre>
       <p>Any MCP client that supports stdio transport can connect. Point it at the absolute path to <code>bin/wguide.js mcp</code>.</p>
 
       <h2>Available tools</h2>
-      <p>22 tools, defined in <code>contracts/mcp-tools.schema.json</code>.</p>
+      <p>24 tools, defined in <code>contracts/mcp-tools.schema.json</code>.</p>
       <table class="tool-table">
         <thead>
           <tr><th>Tool</th><th>Description</th></tr>
@@ -127,6 +127,14 @@ npx wcag-guide mcp</code></pre>
             <td>One finding with its current status, latest evidence, and recent status history.</td>
           </tr>
           <tr>
+            <td><code>get_next_review_packet</code></td>
+            <td>The next small piece of the manual checks to judge: one question, its facts and up to 4 pictures. Needs a scan with <code>review_packets</code> on.</td>
+          </tr>
+          <tr>
+            <td><code>record_packet_verdict</code></td>
+            <td>What the agent saw in that piece: a problem, no problem seen, or unclear, with a reason.</td>
+          </tr>
+          <tr>
             <td><code>get_finding_evidence</code></td>
             <td>Pictures of a finding's problem, oldest first, as image content. Look at them before marking a fix done.</td>
           </tr>
@@ -160,7 +168,7 @@ npx wcag-guide mcp</code></pre>
           </tr>
           <tr>
             <td><code>list_review_items</code></td>
-            <td>For one run, what axe could not decide, best-practice advisories, keyboard results, checks only a person can make, linked documents, and reported issues.</td>
+            <td>For one run, what axe could not decide, best-practice advisories, keyboard results, checks automated rules cannot make, linked documents, and reported issues.</td>
           </tr>
           <tr>
             <td><code>set_rescan_schedule</code></td>
@@ -168,7 +176,7 @@ npx wcag-guide mcp</code></pre>
           </tr>
           <tr>
             <td><code>record_manual_review</code></td>
-            <td>Record what a person found on a manual check, a linked document, or an undecided rule: passes, fails, or not applicable.</td>
+            <td>Record the result of a manual check, a linked document, or an undecided rule: passes, fails, or not applicable. Says whether a person or an agent made it; the report shows which.</td>
           </tr>
           <tr>
             <td><code>report_issue</code></td>
@@ -206,16 +214,22 @@ npx wcag-guide mcp</code></pre>
         <li>Check <code>run.outcome</code> before trusting results. <code>pages_missing_styles</code> means contrast results on those pages are wrong.</li>
         <li>Call <code>get_scan_run_hvt_groups</code> and <code>list_triage_queue</code>, then fix the shared template or stylesheet.</li>
         <li>Rescan with <code>trigger_page_rescan</code> or <code>trigger_path_rescan</code>. Check <code>get_finding_evidence</code> or run <code>wguide review</code>, and read <code>pages_lost_text</code>.</li>
+        <li>Scan with <code>review_packets</code> on, then call <code>get_next_review_packet</code> and <code>record_packet_verdict</code> until no packet is left.</li>
         <li>Work through <code>list_review_items</code>. Record problems the scan missed with <code>report_issue</code>.</li>
         <li>Record decisions with <code>update_finding_status</code> and a <code>changed_by</code> name.</li>
         <li>Finish with <code>trigger_full_scan</code> and <code>get_compliance_report</code>.</li>
       </ol>
 
+      <h2>Manual checks in small pieces</h2>
+      <p>An agent that tabs through a site by itself fills its context before it finishes one check. A scan with <strong>Take pictures for the manual checks</strong> ticked takes the pictures instead, on up to 3 pages: focus on each Tab press, the page 320 pixels wide, and images beside their alt text. The agent judges one small piece at a time. Each piece is handed out at most twice, so the work always ends, and another agent can carry on where it stopped.</p>
+<pre><code>npx wguide review --manual --run &lt;scan_run_id&gt; --by "Your Name"</code></pre>
+      <p>The report shows the answers as a look at sample pages, not as a result for the site. The pictures go to whichever model the reviewer uses, so leave this off for pages that show private information.</p>
+
       <h2>Checking fixes by eye</h2>
       <p>A fix can clear axe and still shrink a control, hide text or break the layout. <code>wguide review</code> sends each before and after picture pair to a separate reviewer that has no tools and a few pairs at a time. It prints one line for each problem that is not plainly fixed, and saves every verdict to disk as it is made. Because the reviewer cannot change anything, a tool-call gate such as pi-guru can stay on. The repo ships this as an agent skill in <a href="https://github.com/jesseslone/wcag-guide/tree/main/skills/wcag-guide-visual-review"><code>skills/wcag-guide-visual-review</code></a>.</p>
 <pre><code>npx wguide review --run &lt;scan_run_id&gt; --batch 5</code></pre>
       <ul>
-        <li><code>--reviewer pi</code> (default) runs pi with tools off. <code>--reviewer claude</code> runs Claude Code with only the Read tool. Any other value is a command that takes the image paths and the prompt.</li>
+        <li><code>--reviewer pi</code> (default) runs pi with tools off. <code>--reviewer claude</code> runs Claude Code with only the Read tool, for the folder the pictures are in. Any other value is a command that takes the image paths and the prompt.</li>
         <li>Verdicts are saved to <code>.wcag-guide/review/&lt;run&gt;/verdicts.jsonl</code> as they are made. Run it again for the next batch.</li>
       </ul>
     </div>

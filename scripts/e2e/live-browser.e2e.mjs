@@ -70,7 +70,7 @@ test("run detail links an active run to the live browser and shows a pause", asy
     assert.equal(await page.locator(".summary-card").count(), 0);
     assert.equal(await page.getByText("Not finished").count(), 0);
     assert.equal(await page.getByRole("heading", { name: "Fix once, clear many" }).count(), 0);
-    assert.equal(await page.getByRole("heading", { name: "Needs a person" }).count(), 0);
+    assert.equal(await page.getByRole("heading", { name: "Needs review" }).count(), 0);
     await page.getByText("Results appear here when the scan finishes.").waitFor();
     await page.getByRole("link", { name: "Jump to the live view" }).first().click();
     await page.waitForTimeout(200);
@@ -116,7 +116,7 @@ test("run detail says why a run failed and which pages a run could not check", a
     assert.equal(await page.locator(".summary-card", { hasText: "Resolved" }).count(), 0, "a failed run shows no diff counts");
     // One panel says what happened; the empty result panels are gone.
     assert.equal(await page.getByRole("heading", { name: "Fix once, clear many" }).count(), 0);
-    assert.equal(await page.getByRole("heading", { name: "Needs a person" }).count(), 0);
+    assert.equal(await page.getByRole("heading", { name: "Needs review" }).count(), 0);
     assert.equal(await page.getByRole("button", { name: "Try again" }).count(), 1);
     // The run list puts the reason beside the state.
     await page.goto(`${app.baseUrl}/dashboard#/runs`);

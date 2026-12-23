@@ -308,21 +308,38 @@ export class PgRepository {
     return result.rows.map(mapScanTargetRow);
   }
 
-  async setManualReview(scanTargetId, { subject, result, note, recordedAt, recordedBy = null, covers = null }) {
-    await this.pool.query(
+  // False when an agent's review would replace a person's: that one stays.
+  async setManualReview(scanTargetId, { subject, result, note, recordedAt, recordedBy = null, checkedBy = "person", model = null, covers = null }) {
+    const { rowCount } = await this.pool.query(
       `
-        INSERT INTO manual_reviews (scan_target_id, subject, result, note, recorded_at, recorded_by, covers)
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        INSERT INTO manual_reviews (scan_target_id, subject, result, note, recorded_at, recorded_by, covers, checked_by, model)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
         ON CONFLICT (scan_target_id, subject)
         DO UPDATE SET result = EXCLUDED.result, note = EXCLUDED.note, recorded_at = EXCLUDED.recorded_at,
-          recorded_by = EXCLUDED.recorded_by, covers = EXCLUDED.covers
+          recorded_by = EXCLUDED.recorded_by, covers = EXCLUDED.covers,
+          checked_by = EXCLUDED.checked_by, model = EXCLUDED.model
+        WHERE EXCLUDED.checked_by = 'person' OR manual_reviews.checked_by <> 'person'
       `,
-      [scanTargetId, subject, result, note, recordedAt, recordedBy, covers === null ? null : JSON.stringify(covers)]
+      [scanTargetId, subject, result, note, recordedAt, recordedBy, covers === null ? null : JSON.stringify(covers), checkedBy, model]
     );
+    return rowCount > 0;
   }
 
-  async deleteManualReview(scanTargetId, subject) {
-    await this.pool.query("DELETE FROM manual_reviews WHERE scan_target_id = $1 AND subject = $2", [scanTargetId, subject]);
+  // False when an agent would clear a person's review.
+  async deleteManualReview(scanTargetId, subject, { checkedBy = "person" } = {}) {
+    const { rows } = await this.pool.query(
+      `
+        WITH gone AS (
+          DELETE FROM manual_reviews
+          WHERE scan_target_id = $1 AND subject = $2 AND ($3 = 'person' OR checked_by <> 'person')
+          RETURNING 1
+        )
+        SELECT (SELECT count(*) FROM gone)::int AS deleted,
+          (SELECT count(*) FROM manual_reviews WHERE scan_target_id = $1 AND subject = $2)::int AS existed
+      `,
+      [scanTargetId, subject, checkedBy]
+    );
+    return rows[0].deleted > 0 || rows[0].existed === 0;
   }
 
   async createReportedIssue(scanTargetId, issue) {
@@ -359,12 +376,13 @@ export class PgRepository {
 
   async listManualReviews(scanTargetId) {
     const result = await this.pool.query(
-      "SELECT subject, result, note, recorded_at, recorded_by, covers FROM manual_reviews WHERE scan_target_id = $1 ORDER BY subject",
+      "SELECT subject, result, note, recorded_at, recorded_by, covers, checked_by, model FROM manual_reviews WHERE scan_target_id = $1 ORDER BY subject",
       [scanTargetId]
     );
     return result.rows.map((row) => ({
       subject: row.subject, result: row.result, note: row.note, recordedAt: new Date(row.recorded_at).toISOString(),
-      recordedBy: row.recorded_by, covers: row.covers ?? null
+      recordedBy: row.recorded_by, covers: row.covers ?? null,
+      checkedBy: row.checked_by ?? "person", model: row.model ?? null
     }));
   }
 
@@ -888,6 +906,69 @@ export class PgRepository {
       [scanRunId]
     );
     return rows;
+  }
+
+  async listReviewPackets(scanRunId) {
+    const { rows } = await this.pool.query(
+      `
+        SELECT p.*, COALESCE((
+          SELECT array_agg(i.id::text ORDER BY i.position) FROM scan_run_packet_images i WHERE i.packet_id = p.id
+        ), '{}') AS image_ids
+        FROM scan_run_review_packets p WHERE p.scan_run_id = $1 ORDER BY p.position
+      `,
+      [scanRunId]
+    );
+    return rows;
+  }
+
+  // Hands out a packet nobody has judged, those not given yet first, so two
+  // agents get different ones, and counts that it was given. One given often enough without an answer is closed as unclear,
+  // so an agent that keeps asking always reaches the end.
+  async takeReviewPacket(scanRunId, { maxGiven, givenUp }) {
+    await this.pool.query(
+      `UPDATE scan_run_review_packets SET verdict = 'unclear', reason = $3, judged_at = now()
+       WHERE scan_run_id = $1 AND verdict IS NULL AND not_captured IS NULL AND times_given >= $2`,
+      [scanRunId, maxGiven, givenUp]
+    );
+    const { rows } = await this.pool.query(
+      `UPDATE scan_run_review_packets SET times_given = times_given + 1
+       WHERE id = (
+         SELECT id FROM scan_run_review_packets
+         WHERE scan_run_id = $1 AND verdict IS NULL AND not_captured IS NULL
+         ORDER BY times_given, position LIMIT 1 FOR UPDATE
+       )
+       RETURNING id`,
+      [scanRunId]
+    );
+    return rows[0]?.id ?? null;
+  }
+
+  async retryUnclearPackets(scanRunId) {
+    await this.pool.query(
+      `UPDATE scan_run_review_packets
+       SET verdict = NULL, reason = NULL, model = NULL, recorded_by = NULL, judged_at = NULL, times_given = 0, retried = true
+       WHERE scan_run_id = $1 AND verdict = 'unclear' AND NOT retried`,
+      [scanRunId]
+    );
+  }
+
+  // The run it belongs to, or null when there is no such packet or it has a
+  // verdict. One closed only because nobody answered in time still takes one.
+  async judgeReviewPacket(id, { givenUp, verdict, reason, model, recordedBy, judgedAt }) {
+    const { rows } = await this.pool.query(
+      `UPDATE scan_run_review_packets
+       SET verdict = $2, reason = $3, model = $4, recorded_by = $5, judged_at = $6
+       WHERE id = $1 AND not_captured IS NULL
+         AND (verdict IS NULL OR (verdict = 'unclear' AND reason = $7))
+       RETURNING scan_run_id`,
+      [id, verdict, reason, model, recordedBy, judgedAt, givenUp]
+    );
+    return rows[0]?.scan_run_id ?? null;
+  }
+
+  async getPacketImage(imageId) {
+    const { rows } = await this.pool.query("SELECT image FROM scan_run_packet_images WHERE id = $1", [imageId]);
+    return rows[0]?.image ?? null;
   }
 
   async getEvidenceImage(evidenceId) {

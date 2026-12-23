@@ -1,3 +1,4 @@
+import { packetQuestion } from "../shared/packet-questions.js";
 import { createHash, randomUUID } from "node:crypto";
 
 import {
@@ -327,6 +328,10 @@ function normalizeScanOptions(input, defaults) {
     throw new ApiError(400, "bad_request", "check_pdfs must be true or false");
   }
 
+  if (normalized.review_packets !== undefined && typeof normalized.review_packets !== "boolean") {
+    throw new ApiError(400, "bad_request", "review_packets must be true or false");
+  }
+
   for (const key of ["path_allowlist", "path_denylist", "query_param_allowlist"]) {
     if (!Array.isArray(normalized[key])) {
       throw new ApiError(400, "bad_request", `${key} must be an array`);
@@ -527,10 +532,40 @@ function mapReportedIssue(issue) {
   };
 }
 
+const GIVEN_UP = "Given out twice with no answer.";
+
+function mapReviewPacket(row) {
+  return {
+    id: row.id, check_id: row.check_id, page_url: row.page_url, ...packetQuestion(row.check_id),
+    facts: row.facts ?? {}, not_captured: row.not_captured ?? null,
+    image_urls: row.image_ids.map((id) => `/packet-images/${id}.jpg`),
+    verdict: row.verdict ?? null, reason: row.reason ?? null, model: row.model ?? null, recorded_by: row.recorded_by ?? null,
+    judged_at: row.judged_at ? new Date(row.judged_at).toISOString() : null
+  };
+}
+
+function packetTotals(packets) {
+  const count = (test) => packets.filter(test).length;
+  return {
+    packets: packets.length,
+    pages: new Set(packets.map((packet) => packet.page_url)).size,
+    problem: count((packet) => packet.verdict === "problem"),
+    no_problem_seen: count((packet) => packet.verdict === "no_problem_seen"),
+    unclear: count((packet) => packet.verdict === "unclear"),
+    not_captured: count((packet) => packet.not_captured != null),
+    left: count((packet) => packet.verdict == null && packet.not_captured == null)
+  };
+}
+
+function personReviewed() {
+  return new ApiError(409, "conflict", "a person recorded this result; an agent cannot replace or clear it. Tell the person what you found, or use report_issue.");
+}
+
 function mapManualReview(review) {
   return {
     subject: review.subject, result: review.result, note: review.note ?? null,
     recorded_at: review.recordedAt, recorded_by: review.recordedBy ?? null,
+    checked_by: review.checkedBy ?? "person", model: review.model ?? null,
     ...(review.covers ? { covered_count: review.covers.length } : {})
   };
 }
@@ -878,9 +913,22 @@ export class BackendService {
     if (body.result !== null && !isPersonName(body.recorded_by)) {
       throw new ApiError(400, "bad_request", "a manual result needs recorded_by: the name of who checked, as a first and last name or an email");
     }
+    // Never assumed: an agent calling the API directly once passed for a person.
+    if (body.result !== null && body.checked_by === undefined) {
+      throw new ApiError(400, "bad_request", "a manual result needs checked_by: person or agent");
+    }
+    const checkedBy = body.checked_by ?? "agent";
+    if (!["person", "agent"].includes(checkedBy)) {
+      throw new ApiError(400, "bad_request", "checked_by must be person or agent");
+    }
+    if (body.model !== undefined && body.model !== null && typeof body.model !== "string") {
+      throw new ApiError(400, "bad_request", "model must be a string");
+    }
     const target = await this.findScanTargetRecord(identity);
     if (body.result === null) {
-      await this.repository.deleteManualReview(target.id, body.subject);
+      if (!await this.repository.deleteManualReview(target.id, body.subject, { checkedBy })) {
+        throw personReviewed();
+      }
       return { manual_review: null };
     }
     const hasNote = typeof body.note === "string" && body.note.trim() !== "";
@@ -897,9 +945,13 @@ export class BackendService {
       note: typeof body.note === "string" && body.note.trim() !== "" ? body.note.trim() : null,
       recordedAt: this.now().toISOString(),
       recordedBy: typeof body.recorded_by === "string" && body.recorded_by.trim() !== "" ? body.recorded_by.trim().slice(0, 120) : null,
+      checkedBy,
+      model: checkedBy === "agent" && typeof body.model === "string" && body.model.trim() !== "" ? body.model.trim().slice(0, 120) : null,
       covers: undecidedRule ? await this.undecidedCovers(target, undecidedRule, body.scan_run_id) : null
     };
-    await this.repository.setManualReview(target.id, review);
+    if (!await this.repository.setManualReview(target.id, review)) {
+      throw personReviewed();
+    }
     return { manual_review: mapManualReview(review) };
   }
 
@@ -1346,7 +1398,9 @@ export class BackendService {
       result: recorded[`check:${check.id}`]?.result ?? null,
       note: recorded[`check:${check.id}`]?.note ?? null,
       recorded_at: recorded[`check:${check.id}`]?.recorded_at ?? null,
-      recorded_by: recorded[`check:${check.id}`]?.recorded_by ?? null
+      recorded_by: recorded[`check:${check.id}`]?.recorded_by ?? null,
+      checked_by: recorded[`check:${check.id}`]?.checked_by ?? null,
+      model: recorded[`check:${check.id}`]?.model ?? null
     }));
     const target = await this.findScanTargetRecord(identity);
     const latestAll = report.latest_full_scan ? await this.repository.listRunReviewItems(report.latest_full_scan.id) : [];
@@ -1356,6 +1410,14 @@ export class BackendService {
       const items = latestAll.filter((item) => item.kind === kind);
       return [kind, { element_count: items.length, page_count: new Set(items.map((item) => item.pageUrl)).size }];
     }));
+    // What a reviewer saw in the pictures: samples, kept apart from results.
+    const packets = report.latest_full_scan ? await this.listReviewPackets(report.latest_full_scan.id) : { totals: packetTotals([]), packets: [] };
+    report.review_packets = {
+      totals: packets.totals,
+      items: packets.packets.map(({ check_id, criteria, page_url, verdict, reason, model, recorded_by, not_captured }) => (
+        { check_id, criteria, page_url, verdict, reason, model, recorded_by, not_captured }
+      ))
+    };
     report.reported_issues = (await this.repository.listReportedIssues(target.id)).map(mapReportedIssue);
     // Every rule the latest full scan could not decide, with or without a
     // result, then results for rules that scan no longer lists.
@@ -1377,6 +1439,7 @@ export class BackendService {
         page_count: new Set(ruleItems.map((item) => item.pageUrl)).size,
         result: review?.result ?? null, note: review?.note ?? null,
         recorded_at: review?.recordedAt ?? null, recorded_by: review?.recordedBy ?? null,
+        checked_by: review?.checkedBy ?? null, model: review?.model ?? null,
         covered_count: review?.covers ? review.covers.length : null,
         recheck_count: review ? recheckCount(review, ruleItems) : null,
         element_results: elementResults(elementReviews, ruleId)
@@ -1387,12 +1450,18 @@ export class BackendService {
       .filter((review) => review.result === "fails")
       .map((review) => {
         const [ruleId, pageUrl, ...selector] = review.subject.slice("element:".length).split(" ");
-        return { rule_id: ruleId, page_url: pageUrl, selector: selector.join(" "), note: review.note, recorded_at: review.recordedAt, recorded_by: review.recordedBy };
+        return { rule_id: ruleId, page_url: pageUrl, selector: selector.join(" "), note: review.note, recorded_at: review.recordedAt, recorded_by: review.recordedBy, checked_by: review.checkedBy ?? "person", model: review.model ?? null };
       });
     report.documents = report.documents.map((document) => ({
       ...document,
-      result: recorded[`document:${document.url}`]?.result ?? null
+      result: recorded[`document:${document.url}`]?.result ?? null,
+      recorded_by: recorded[`document:${document.url}`]?.recorded_by ?? null,
+      checked_by: recorded[`document:${document.url}`]?.checked_by ?? null,
+      model: recorded[`document:${document.url}`]?.model ?? null
     }));
+    // How many recorded results an agent made, with no person confirming them.
+    const withResult = allReviews.filter((review) => review.result);
+    report.review_sources = { total: withResult.length, agent: withResult.filter((review) => review.checkedBy === "agent").length };
     return { report, findings, verification, statusChanges, waiverNotes };
   }
 
@@ -1663,6 +1732,57 @@ export class BackendService {
       before: row.before_id ? { id: row.before_id, scan_run_id: row.before_run_id, state: "present", image_url: image(row.before_id, row.before_has_image) } : null,
       after: { id: row.after_id, state: row.after_state, image_url: image(row.after_id, row.after_has_image) }
     }));
+  }
+
+  async listReviewPackets(scanRunId) {
+    if (!isUuid(scanRunId)) {
+      throw new ApiError(400, "bad_request", "scanRunId must be a UUID");
+    }
+    const packets = (await this.repository.listReviewPackets(scanRunId)).map(mapReviewPacket);
+    return { scan_run_id: scanRunId, totals: packetTotals(packets), packets };
+  }
+
+  // The next packet to judge, with its question. Each is given at most
+  // twice, so the calls are bounded by twice the number of packets.
+  async nextReviewPacket(scanRunId, { retry_unclear: retryUnclear = false } = {}) {
+    if (!isUuid(scanRunId)) {
+      throw new ApiError(400, "bad_request", "scanRunId must be a UUID");
+    }
+    if (!await this.repository.getScanRun(scanRunId)) {
+      throw new ApiError(404, "not_found", "scan run not found");
+    }
+    if (retryUnclear === true) {
+      await this.repository.retryUnclearPackets(scanRunId);
+    }
+    const id = await this.repository.takeReviewPacket(scanRunId, { maxGiven: 2, givenUp: GIVEN_UP });
+    const { totals, packets } = await this.listReviewPackets(scanRunId);
+    return { packet: packets.find((packet) => packet.id === id) ?? null, totals };
+  }
+
+  async judgeReviewPacket(id, body) {
+    if (!isUuid(id) || !isObject(body)) {
+      throw new ApiError(400, "bad_request", "a verdict needs the packet's id and a JSON object");
+    }
+    if (!["problem", "no_problem_seen", "unclear"].includes(body.verdict)) {
+      throw new ApiError(400, "bad_request", "verdict must be problem, no_problem_seen or unclear");
+    }
+    const text = (value, max) => (typeof value === "string" && value.trim() !== "" ? value.trim().slice(0, max) : null);
+    const reason = text(body.reason, 1000);
+    if (reason == null) {
+      throw new ApiError(400, "bad_request", "a verdict needs a reason: what you saw, and which rows or pictures");
+    }
+    const runId = await this.repository.judgeReviewPacket(id, {
+      givenUp: GIVEN_UP, verdict: body.verdict, reason, model: text(body.model, 120), recordedBy: text(body.recorded_by, 120), judgedAt: this.now().toISOString()
+    });
+    if (runId == null) {
+      throw new ApiError(409, "conflict", "this packet already has a verdict, has no pictures, or does not exist; ask for the next one");
+    }
+    const { totals, packets } = await this.listReviewPackets(runId);
+    return { packet: packets.find((packet) => packet.id === id), totals };
+  }
+
+  async getPacketImage(imageId) {
+    return (await this.repository.getPacketImage(imageId)) ?? null;
   }
 
   async getEvidenceImage(evidenceId) {

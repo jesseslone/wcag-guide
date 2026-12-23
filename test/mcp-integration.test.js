@@ -57,7 +57,7 @@ async function withMcp(fn, options = {}) {
 test("MCP initialize advertises frozen capabilities and tool catalog", async () => {
   await withMcp(async ({ client }) => {
     assert.equal(client.getServerVersion()?.name, "wcag-guide");
-    assert.equal(client.getServerVersion()?.version, "0.3.1");
+    assert.equal(client.getServerVersion()?.version, "0.4.0");
     assert.deepEqual(client.getServerCapabilities()?.tools, { listChanged: false });
     assert.deepEqual(client.getServerCapabilities()?.resources, {
       subscribe: false,
@@ -65,7 +65,7 @@ test("MCP initialize advertises frozen capabilities and tool catalog", async () 
     });
 
     const toolsResponse = await client.listTools();
-    assert.equal(toolsResponse.tools.length, 22);
+    assert.equal(toolsResponse.tools.length, 24);
     assert.deepEqual(
       toolsResponse.tools.map((tool) => tool.name),
       [
@@ -88,6 +88,8 @@ test("MCP initialize advertises frozen capabilities and tool catalog", async () 
         "set_rescan_schedule",
         "record_manual_review",
         "get_usage_guide",
+        "get_next_review_packet",
+        "record_packet_verdict",
         "get_finding_evidence",
         "report_issue",
         "update_reported_issue"
@@ -900,4 +902,85 @@ test("list_review_items gives each linked PDF what veraPDF found, and the tool s
       }
     }
   });
+});
+
+test("an agent's own review is recorded as an agent's, with its model; a person's check says person", async () => {
+  await withMcp(async ({ client }) => {
+    const identity = { site_key: "example-gov", environment: "prod", branch: "main" };
+    const own = await client.callTool({
+      name: "record_manual_review",
+      arguments: { ...identity, subject: "check:keyboard", result: "passes", note: "Tabbed through every page", recorded_by: "Sam Ortiz", model: "vision-model-1" }
+    });
+    assert.equal(own.isError, undefined, JSON.stringify(own.content));
+    assert.equal(own.structuredContent.manual_review.checked_by, "agent");
+    assert.equal(own.structuredContent.manual_review.model, "vision-model-1");
+    const relayed = await client.callTool({
+      name: "record_manual_review",
+      arguments: { ...identity, subject: "check:focus", result: "passes", recorded_by: "Sam Ortiz", checked_by: "person" }
+    });
+    assert.equal(relayed.structuredContent.manual_review.checked_by, "person");
+  });
+});
+
+
+test("an agent is handed one packet at a time, with its pictures, and always reaches the end", async () => {
+  const run = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2";
+  const packet = (n, over) => ({
+    id: `99999999-9999-4999-8999-99999999999${n}`, scan_run_id: run, check_id: "focus", page_url: `https://example.gov/${n}`, position: n,
+    facts: { stops: [] }, images: [{ id: `88888888-8888-4888-8888-88888888888${n}`, image: "/9j/" }], ...over
+  });
+  const reviewPackets = [packet(1), packet(2), packet(3, { not_captured: "The page moved.", images: [] })];
+  await withMcp(async ({ client }) => {
+    const next = async (args = {}) => client.callTool({ name: "get_next_review_packet", arguments: { scan_run_id: run, ...args } });
+    const first = await next();
+    assert.equal(first.isError, undefined, JSON.stringify(first.content));
+    assert.equal(first.structuredContent.packet.page_url, "https://example.gov/1");
+    assert.match(first.structuredContent.packet.question, /Tab/);
+    assert.equal(first.content.filter((item) => item.type === "image").length, 1);
+
+    const bare = await client.callTool({ name: "record_packet_verdict", arguments: { packet_id: first.structuredContent.packet.id, verdict: "problem", reason: "" } });
+    assert.equal(bare.isError, true, "a verdict says what was seen");
+    const judged = await client.callTool({ name: "record_packet_verdict", arguments: { packet_id: first.structuredContent.packet.id, verdict: "problem", reason: "Row 2 looks the same", model: "m1" } });
+    assert.equal(judged.structuredContent.totals.left, 1);
+
+    // An agent that never answers is not handed the same packet for ever.
+    assert.equal((await next()).structuredContent.packet.page_url, "https://example.gov/2");
+    assert.equal((await next()).structuredContent.packet.page_url, "https://example.gov/2");
+    const end = (await next()).structuredContent;
+    assert.equal(end.packet, null);
+    assert.deepEqual([end.totals.problem, end.totals.unclear, end.totals.not_captured, end.totals.left], [1, 1, 1, 0]);
+    assert.match(end.next, /Stop here/);
+    assert.equal((await next({ retry_unclear: true })).structuredContent.packet.page_url, "https://example.gov/2");
+
+    const report = (await client.callTool({ name: "get_compliance_report", arguments: { site_key: "example-gov", environment: "prod", branch: "main" } })).structuredContent;
+    assert.equal(report.manual_checks.find((check) => check.id === "focus").result, null, "a look at sample pages is not a result for the site");
+  }, { repositoryOptions: { state: { reviewPackets } } });
+});
+
+
+test("two agents get different packets, a verdict is not silently replaced, and asking to retry every time still ends", async () => {
+  const run = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2";
+  const reviewPackets = [1, 2].map((n) => ({
+    id: `99999999-9999-4999-8999-99999999999${n}`, scan_run_id: run, check_id: "focus", page_url: `https://example.gov/${n}`, position: n, facts: {}, images: []
+  }));
+  await withMcp(async ({ client }) => {
+    const next = async (args = {}) => (await client.callTool({ name: "get_next_review_packet", arguments: { scan_run_id: run, ...args } })).structuredContent.packet;
+    const judge = (id, verdict) => client.callTool({ name: "record_packet_verdict", arguments: { packet_id: id, verdict, reason: "Looked" } });
+    const [a, b] = [await next(), await next()];
+    assert.notEqual(a.id, b.id);
+    assert.equal((await judge(a.id, "problem")).isError, undefined);
+    assert.equal((await judge(a.id, "no_problem_seen")).isError, true);
+    // B is slow: its packet was closed meanwhile, and its answer still counts.
+    await next();
+    assert.equal(await next(), null);
+    assert.equal((await judge(b.id, "unclear")).isError, undefined);
+    let given = 0;
+    for (let turn = 0; turn < 10; turn += 1) {
+      const packet = await next({ retry_unclear: true });
+      if (packet == null) break;
+      given += 1;
+      await judge(packet.id, "unclear");
+    }
+    assert.equal(given, 1, "each packet is retried once");
+  }, { repositoryOptions: { state: { reviewPackets } } });
 });

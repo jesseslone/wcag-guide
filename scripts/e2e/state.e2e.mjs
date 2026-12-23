@@ -201,7 +201,7 @@ test("the run view has jumps to its sections, and re-opening the open finding ke
     await page.goto(`${app.baseUrl}/dashboard#/runs/${runIds[0]}`);
     await page.getByText("Showing 1–2 of 2 findings").waitFor();
     const jumps = page.getByRole("navigation", { name: "On this page" });
-    await jumps.getByRole("link", { name: "Needs a person" }).click();
+    await jumps.getByRole("link", { name: "Needs review" }).click();
     await page.waitForFunction(() => document.activeElement?.id === "review-section");
     assert.equal(page.url().includes(`#/runs/${runIds[0]}`) && !page.url().includes("review-section"), true, "a jump does not change the route");
     await jumps.getByRole("link", { name: "Findings" }).click();
@@ -401,7 +401,7 @@ test("the run view lists what axe could not decide and what only a person can ch
   try {
     const page = await browser.newPage();
     await page.goto(`${app.baseUrl}/dashboard#/runs/${runIds[0]}`);
-    const review = page.getByRole("region", { name: "Needs a person" });
+    const review = page.getByRole("region", { name: "Needs review" });
     await review.waitFor();
     await review.getByText("1.4.3 Contrast (Minimum): 3 elements on 2 pages").click();
     await review.getByText("Text needs contrast").first().waitFor();
@@ -431,7 +431,7 @@ test("the run view lists linked documents for a person to check", async () => {
   try {
     const page = await browser.newPage();
     await page.goto(`${app.baseUrl}/dashboard#/runs/${runIds[0]}`);
-    const review = page.getByRole("region", { name: "Needs a person" });
+    const review = page.getByRole("region", { name: "Needs review" });
     await review.getByText("1 linked document").click();
     await review.getByRole("link", { name: "/forms/permit.pdf" }).waitFor();
   } finally {
@@ -466,7 +466,7 @@ test("a run that did not collect undecided results or documents says so rather t
   try {
     const page = await browser.newPage();
     await page.goto(`${app.baseUrl}/dashboard#/runs/${runIds[1]}`);
-    const review = page.getByRole("region", { name: "Needs a person" });
+    const review = page.getByRole("region", { name: "Needs review" });
     await review.getByText("This scan did not record what axe could not decide or which documents the pages link to.").waitFor();
     assert.equal(await review.getByText("Axe decided every element").count(), 0);
   } finally {
@@ -633,14 +633,14 @@ test("a finding can be rescanned in one click, and says whether a scan confirmed
   }
 });
 
-test("a person records manual check and document results in Needs a person, and they persist", async () => {
+test("a person records manual check and document results in Needs review, and they persist", async () => {
   const app = await startApp();
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();
     await page.addInitScript(() => localStorage.setItem("wcag-guide-name", "Sam Ortiz"));
     await page.goto(`${app.baseUrl}/dashboard#/runs/${runIds[0]}`);
-    const review = page.getByRole("region", { name: "Needs a person" });
+    const review = page.getByRole("region", { name: "Needs review" });
     const keyboard = review.getByRole("form", { name: "Keyboard" });
     await keyboard.getByLabel("Result").selectOption({ label: "Fails" });
     await keyboard.getByRole("button", { name: "Save" }).click();
@@ -662,7 +662,7 @@ test("a person records manual check and document results in Needs a person, and 
     assert.equal(await pdf.isVisible(), true, "the documents list stays open after a save");
 
     await page.reload();
-    const reloaded = page.getByRole("region", { name: "Needs a person" }).getByRole("form", { name: "Keyboard" });
+    const reloaded = page.getByRole("region", { name: "Needs review" }).getByRole("form", { name: "Keyboard" });
     await reloaded.waitFor();
     assert.equal(await reloaded.getByLabel("Result").inputValue(), "fails");
     assert.equal(await reloaded.getByLabel("Note").inputValue(), "The menu traps focus");
@@ -814,7 +814,7 @@ test("a partial scan links to the site's latest full scan", async () => {
     // It says what it found, without the panels that need a whole-site scan.
     await page.getByText("This page rescan checked 2 pages: 0 still failing, 0 fixed, 2 new.").waitFor();
     assert.equal(await page.getByRole("heading", { name: "Fix once, clear many" }).count(), 0);
-    assert.equal(await page.getByRole("heading", { name: "Needs a person" }).count(), 0);
+    assert.equal(await page.getByRole("heading", { name: "Needs review" }).count(), 0);
     // It lists the pages it checked, and none of the whole-site controls.
     app.repository.runPages.push({ scanRunId: pageRunId, url: "https://agency.test/page-0" }, { scanRunId: pageRunId, url: "https://agency.test/page-1" });
     await page.reload();
@@ -1010,7 +1010,7 @@ test("each element axe could not decide can get its own result", async () => {
     const page = await browser.newPage();
     await page.addInitScript(() => localStorage.setItem("wcag-guide-name", "Dana Lee"));
     await page.goto(`${app.baseUrl}/dashboard#/runs/${runIds[0]}`);
-    const review = page.getByRole("region", { name: "Needs a person" });
+    const review = page.getByRole("region", { name: "Needs review" });
     await review.getByText("1.4.3 Contrast (Minimum): 3 elements on 2 pages").click();
     await review.getByText("Result for /page-0 #p2").click();
     const element = review.getByRole("form", { name: "1.4.3 Contrast (Minimum): /page-0 #p2" });
@@ -1020,6 +1020,64 @@ test("each element axe could not decide can get its own result", async () => {
     await review.getByText("Result for /page-0 #p2: Fails").waitFor();
     // The rule's own result is still unset: one element does not decide the rest.
     assert.equal(await review.getByRole("form", { name: "1.4.3 Contrast (Minimum)", exact: true }).getByLabel("Result").inputValue(), "");
+  } finally {
+    await browser.close();
+    app.server.close();
+  }
+});
+
+
+const picture = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAA//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AN//Z";
+
+test("a person sees what an agent saw, how to have the rest looked at, and turns a problem into a report", async () => {
+  const app = await startApp();
+  const packet = (n, over) => ({
+    id: `99999999-9999-4999-8999-99999999999${n}`, scan_run_id: runIds[0], check_id: "focus", page_url: `https://agency.test/${"long-".repeat(30)}${n}`, position: n,
+    facts: {}, images: [{ id: `88888888-8888-4888-8888-88888888888${n}`, image: picture }], ...over
+  });
+  app.repository.reviewPackets.push(packet(1), packet(2, { verdict: "problem", reason: "Row 10 looks the same with focus and without.", model: "m1" }));
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
+    await page.addInitScript(() => localStorage.setItem("wcag-guide-name", "Sam Ortiz"));
+    await page.goto(`${app.baseUrl}/dashboard#/runs/${runIds[0]}`);
+    await page.getByRole("link", { name: "Pictures: 1 problem seen" }).waitFor();
+    const review = page.getByRole("region", { name: "Needs review" });
+    await review.getByRole("button", { name: `Copy command: npx wguide review --manual --run ${runIds[0]}` }).waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, "nothing scrolls sideways on a phone");
+
+    const first = review.locator('[data-open-key^="packet-"]').first();
+    assert.match(await first.locator("summary").innerText(), /2\.4\.7.*Problem seen/, "problems come first, with their criterion");
+    await first.locator("summary").click();
+    await first.getByRole("img", { name: /picture 1 of 1/ }).waitFor();
+    await first.getByRole("button", { name: /Report this problem/ }).click();
+    assert.equal(await page.getByLabel(/WCAG criterion number/).inputValue(), "2.4.7");
+    assert.match(await page.getByLabel("Page address").inputValue(), /long-/);
+    assert.equal(await page.evaluate(() => document.activeElement.name), "description");
+    assert.equal((app.repository.reportedIssues ?? []).length, 0, "nothing is sent until the person sends it");
+  } finally {
+    await browser.close();
+    app.server.close();
+  }
+});
+
+test("a person reads all of an agent's note and confirms it under their own name", async () => {
+  const app = await startApp();
+  const note = `Tabbed through three templates. ${"Every stop was reached in order. ".repeat(12)}The home page fails.`;
+  await app.repository.setManualReview(targets[0].id, { subject: "check:keyboard", result: "passes", note, recordedAt: "2026-12-18T10:00:00.000Z", recordedBy: "Pat Kim", checkedBy: "agent", model: "m1", covers: null });
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.addInitScript(() => localStorage.setItem("wcag-guide-name", "Sam Ortiz"));
+    await page.goto(`${app.baseUrl}/dashboard#/runs/${runIds[0]}`);
+    const keyboard = page.getByRole("region", { name: "Needs review" }).getByRole("form", { name: "Keyboard" });
+    const box = keyboard.getByLabel("Note");
+    assert.equal(await box.inputValue(), note);
+    assert.equal(await box.evaluate((el) => el.scrollHeight <= el.clientHeight + 2), true, "the whole note shows");
+    await keyboard.getByRole("button", { name: "Confirm as me" }).click();
+    await keyboard.getByRole("button", { name: "Save" }).waitFor();
+    const [saved] = await app.repository.listManualReviews(targets[0].id);
+    assert.deepEqual([saved.checkedBy, saved.recordedBy, saved.note], ["person", "Sam Ortiz", note]);
   } finally {
     await browser.close();
     app.server.close();
