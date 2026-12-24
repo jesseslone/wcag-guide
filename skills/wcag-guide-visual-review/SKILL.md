@@ -45,7 +45,7 @@ Keep running batches until it says `0 left`. Report the totals, and every `broke
 
 ## The manual checks
 
-The same command looks at the pictures a scan took for the manual checks. The scan needs `scan_options.review_packets` set to true.
+The same command looks at the pictures a scan took for the manual checks, and at what a simulated screen reader says on each page. The scan needs `scan_options.review_packets` set to true.
 
 ```
 npx wguide review --manual --run <scan_run_id> --by "<person you work for>"

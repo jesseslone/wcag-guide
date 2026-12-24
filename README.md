@@ -98,7 +98,7 @@ Crawling is paced per host. These settings pass through `docker-compose.yml`:
 
 ### Pictures for the manual checks
 
-Automated rules cannot tell whether focus is easy to see or whether alt text fits its picture. Tick **Take pictures for the manual checks** on a new scan and it photographs up to 3 pages: focus on each Tab press, the page 320 pixels wide, and images beside their alt text. It presses Tab but submits nothing.
+Automated rules cannot tell whether focus is easy to see or whether alt text fits its picture. Tick **Take pictures for the manual checks** on a new scan and it photographs up to 3 pages: focus on each Tab press, the page 320 pixels wide, and images beside their alt text. It also writes down what a screen reader would say on each page, using [Guidepup's virtual screen reader](https://github.com/guidepup/virtual-screen-reader). Nothing plays aloud and no screen reader runs on your machine. It is a simulation, so VoiceOver and NVDA can differ. The scan presses Tab but submits nothing.
 
 An agent that can see then judges them one small piece at a time, through the MCP tool `get_next_review_packet` or with:
 

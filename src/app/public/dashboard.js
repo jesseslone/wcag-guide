@@ -1729,7 +1729,7 @@ function renderPackets(runId) {
   if (!packets?.length) {
     return "";
   }
-  const names = { focus: "Focus when pressing Tab", reflow: "Page at 320 pixels wide", "alt-text": "Alt text" };
+  const names = { focus: "Focus when pressing Tab", reflow: "Page at 320 pixels wide", "alt-text": "Alt text", "screen-reader": "Read as a screen reader (simulated)" };
   const seen = { problem: "Problem seen", no_problem_seen: "No problem seen", unclear: "Unclear" };
   const looked = totals.packets - totals.left - totals.not_captured;
   const order = { problem: 0, unclear: 1 };
@@ -1750,10 +1750,25 @@ function renderPackets(runId) {
             ${packet.not_captured ? `<p>${escapeHtml(packet.not_captured)}</p>` : ""}
             ${packet.reason ? `<p>${escapeHtml(packet.reason)} <span class="subtle">Agent${packet.model ? ` (${escapeHtml(packet.model)})` : ""}</span></p>` : ""}
             ${packet.verdict === "problem" ? `<button class="button-secondary button-inline" type="button" data-action="report-seen" data-packet-id="${escapeHtml(packet.id)}" aria-label="Report this problem: ${escapeHtml(name)}, ${escapeHtml(page)}">Report this problem</button>` : ""}
+            ${renderSpoken(packet.facts, `${name}, ${page}`)}
             <div class="packet-pictures">${packet.image_urls.map((url, index) => `<a href="${escapeHtml(url)}" target="_blank" rel="noopener"><img src="${escapeHtml(url)}" loading="lazy" alt="${escapeHtml(name)}, ${escapeHtml(page)}, picture ${index + 1} of ${packet.image_urls.length}, full size in a new tab"></a>`).join("")}</div>
           </details>
         </li>`;
       }).join("")}</ul>`;
+}
+
+// The transcript of a simulated screen reader. The box scrolls, so it takes
+// keyboard focus and has a name.
+function renderSpoken(facts, label) {
+  if (!facts?.read?.length) {
+    return "";
+  }
+  const also = (items, text) => (items?.length ? `<p>${text}: ${items.map(escapeHtml).join("; ")}.</p>` : "");
+  return `
+            <p class="hint">What a simulated screen reader says, from the top of the page down. VoiceOver, NVDA and others can differ.${facts.read_to_the_end ? "" : " This is only the first part of the page."}</p>
+            <div class="packet-spoken" role="region" tabindex="0" aria-label="What a screen reader would say: ${escapeHtml(label)}">${facts.read.map((line) => `<p>${escapeHtml(line)}</p>`).join("")}</div>
+            ${also(facts.shown_but_hidden_from_screen_readers, "On the page but hidden from screen readers")}
+            ${also(facts.this_check_cannot_read, "Not read by this check")}`;
 }
 
 function problemsSeen(runId) {
@@ -2305,7 +2320,7 @@ function renderModal() {
             <div class="field field-check">
               <input id="new-scan-form-review_packets" name="review_packets" type="checkbox" ${form.review_packets ? "checked" : ""} aria-describedby="new-scan-form-review_packets-hint new-scan-form-review_packets-privacy">
               <label for="new-scan-form-review_packets">Take pictures for the manual checks</label>
-              <p class="hint" id="new-scan-form-review_packets-hint">For an AI agent to look at afterwards. On up to 3 pages: each Tab press, the page as wide as a phone, and images beside their alt text.</p>
+              <p class="hint" id="new-scan-form-review_packets-hint">For an AI agent to look at afterwards. On up to 3 pages: each Tab press, the page as wide as a phone, images beside their alt text, and what a screen reader would say.</p>
               <p class="hint" id="new-scan-form-review_packets-privacy"><strong>The pictures are saved with the scan and sent to the AI model your agent uses. Leave this off if pages show private information.</strong></p>
             </div>
           </div>

@@ -221,7 +221,7 @@ npx wcag-guide mcp</code></pre>
       </ol>
 
       <h2>Manual checks in small pieces</h2>
-      <p>An agent that tabs through a site by itself fills its context before it finishes one check. A scan with <strong>Take pictures for the manual checks</strong> ticked takes the pictures instead, on up to 3 pages: focus on each Tab press, the page 320 pixels wide, and images beside their alt text. The agent judges one small piece at a time. Each piece is handed out at most twice, so the work always ends, and another agent can carry on where it stopped.</p>
+      <p>An agent that tabs through a site by itself fills its context before it finishes one check. A scan with <strong>Take pictures for the manual checks</strong> ticked takes the pictures instead, on up to 3 pages: focus on each Tab press, the page 320 pixels wide, images beside their alt text, and what a simulated screen reader says, line by line. The agent judges one small piece at a time. Each piece is handed out at most twice, so the work always ends, and another agent can carry on where it stopped.</p>
 <pre><code>npx wguide review --manual --run &lt;scan_run_id&gt; --by "Your Name"</code></pre>
       <p>The report shows the answers as a look at sample pages, not as a result for the site. The pictures go to whichever model the reviewer uses, so leave this off for pages that show private information.</p>
 

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.0 — 2026-12-24
+
+### Added
+- A screen reader check in the pictures for the manual checks. On each sample page the scan writes down what a simulated screen reader says, in order, beside pictures of the page. An agent judges it through `get_next_review_packet` like the others, and the dashboard shows the transcript. It uses Guidepup's virtual screen reader inside the page: no sound, and nothing runs on your machine.
+- The agent guide says how to read a PDF's tags as text, and which list faults a veraPDF pass can hide.
+
+### Fixed
+- The MCP scan tools take `review_packets`, `dark_mode` and `check_pdfs`. They were documented but refused, so an agent could not start a scan with pictures for the manual checks itself.
+- MCP results match their published schemas. Several tools returned fields the schemas did not list (`dashboard_url`, `rescan_every_days`, `wcag`), so an MCP client that checks results refused them.
+- `trigger_full_scan` over MCP refuses an address another site already scans, as the dashboard does, and takes `new_target: true` to scan it anyway. Before, it started a second history without saying so, and refused `new_target`.
+- `scripts/smoke/full-lifecycle.sh` sends the name a status change requires. It failed at its last step without one.
+
 ## 0.4.0 — 2026-12-22
 
 ### Fixed

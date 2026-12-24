@@ -24,6 +24,16 @@ const PAGES = {
     <script>customElements.define("x-box", class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: "open" }).innerHTML = "<button>S1</button><button>S2</button>"; } });</script></body></html>`,
   "/saves": `<!doctype html><html lang="en"><head><title>t</title></head><body><form method="post" action="/submit"><input aria-label="Name" onblur="this.form.submit()"></form><a href="#x">After</a></body></html>`,
   "/emoji": `<!doctype html><html lang="en"><head><title>t</title></head><body><a href="#x">${"a".repeat(79)}\u{1F600} more</a><img src="/dot.svg" width="40" height="40" alt="${"b".repeat(299)}\u{1F600}"></body></html>`,
+  "/spoken": `<!doctype html><html lang="en"><head><meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'nonce-a'"><title>t</title><style>.sr{position:absolute;left:-9999px}.gone{display:none}</style></head><body>
+    <nav aria-label="Main"><a class="sr" href="#main">Skip to content</a> <a href="#a">Benefits</a></nav>
+    <main id="main"><h1>Members</h1><p>Read <b>this</b> first.</p><p class="gone">Not shown</p>
+    <button aria-expanded="false">Details</button><button><svg width="20" height="20"></svg></button><div onclick="1">Fake button</div>
+    <p aria-hidden="true">Office closed Friday</p>
+    <details><summary>Fees</summary><p>Folded away</p></details>
+    <p style="margin-top:1500px">Lower down</p>
+    <x-card></x-card><iframe title="Map" srcdoc="<p>x</p>"></iframe></main>
+    <script nonce="a">customElements.define("x-card", class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: "open" }).innerHTML = "<button>Inside</button>"; } });</script></body></html>`,
+  "/wordy": `<!doctype html><html lang="en"><head><title>t</title></head><body>${Array.from({ length: 900 }, (_, n) => `<p><a href="#${n}">"Link" number ${n + 1}</a></p>`).join("")}</body></html>`,
   "/hangs": `<!doctype html><html lang="en"><head><title>t</title><script>addEventListener("resize", () => { for (;;) {} })</script></head><body><a href="#x">One</a></body></html>`,
   "/jump": `<!doctype html><html lang="en"><head><title>t</title></head><body><a href="#a" onfocus="location.href='/'">Moves away</a></body></html>`
 };
@@ -54,11 +64,11 @@ async function withSession(fn) {
 
 const isJpeg = (image) => Buffer.isBuffer(image) && image[0] === 0xff && image[1] === 0xd8;
 
-test("a page gives three packets of pictures and facts, each saying how much of the page it covers", async () => {
+test("a page gives four packets of pictures and facts, each saying how much of the page it covers", async () => {
   await withSession(async (session, base) => {
     await session.fetchPage(`${base}/`);
     const packets = await session.scanner.reviewPackets();
-    assert.deepEqual(packets.map((packet) => packet.check_id), ["focus", "reflow", "alt-text"]);
+    assert.deepEqual(packets.map((packet) => packet.check_id), ["focus", "reflow", "alt-text", "screen-reader"]);
     for (const packet of packets) {
       assert.equal(packet.not_captured, null, `${packet.check_id}: ${packet.not_captured}`);
       assert.ok(packet.images.length > 0 && packet.images.length <= 4 && packet.images.every(isJpeg));
@@ -96,7 +106,7 @@ test("a page that runs out of time says so and keeps what it has", async () => {
   await withSession(async (session, base) => {
     await session.fetchPage(`${base}/`);
     const packets = await session.scanner.reviewPackets({ timeLimitMs: 0 });
-    assert.equal(packets.length, 3);
+    assert.equal(packets.length, 4);
     assert.ok(packets.every((packet) => /ran out of time/.test(packet.not_captured)));
   });
 });
@@ -156,9 +166,50 @@ test("a page that hangs is given up on, and the next one is scanned at the right
     const started = Date.now();
     const packets = await session.scanner.reviewPackets({ timeLimitMs: 4000, graceMs: 1000 });
     assert.ok(Date.now() - started < 15000);
-    assert.equal(packets.length, 3);
+    assert.equal(packets.length, 4);
     assert.ok(packets.some((packet) => packet.not_captured));
     await session.fetchPage(`${base}/`);
     assert.equal(await session.scanner.pageWidth(), 1200);
+  });
+});
+
+const spoken = async (session) => (await session.scanner.reviewPackets()).find((packet) => packet.check_id === "screen-reader");
+// Without the line number and the picture it is in.
+const words = (packet) => packet.facts.read.map((line) => line.replace(/^\d+ \[[^\]]*\] /, ""));
+
+test("the screen reader packet says what is read, in order, with no filler", async () => {
+  await withSession(async (session, base) => {
+    await session.fetchPage(`${base}/spoken`);
+    const packet = await spoken(session);
+    assert.equal(packet.not_captured, null);
+    assert.deepEqual(words(packet), [
+      "navigation, Main", "link, Skip to content (not visible)", "link, Benefits", "end of navigation, Main",
+      "main", "heading, Members, level 1", "Read this first.", "button, Details, not expanded", "button", "Fake button",
+      "group", "Fees", "end of group", "Lower down", "end of main"
+    ]);
+    assert.match(packet.facts.read[0], /^1 \[picture 1\]/);
+    assert.match(packet.facts.read.find((line) => /Lower down/.test(line)), /\[picture 2\]/);
+    assert.equal(packet.facts.read_to_the_end, true);
+    assert.ok(packet.images.length >= 2 && packet.images.length <= 4 && packet.images.every(isJpeg));
+  });
+});
+
+test("it lists what the page shows but hides from a screen reader, and what this check cannot read", async () => {
+  await withSession(async (session, base) => {
+    await session.fetchPage(`${base}/spoken`);
+    const { facts } = await spoken(session);
+    assert.deepEqual(facts.shown_but_hidden_from_screen_readers, ["Office closed Friday"]);
+    assert.deepEqual(facts.this_check_cannot_read, ["x-card", "iframe: Map"]);
+  });
+});
+
+test("a long page is read up to a limit that a reviewer is given whole, and says so", async () => {
+  await withSession(async (session, base) => {
+    await session.fetchPage(`${base}/wordy`);
+    const { facts, images } = await spoken(session);
+    assert.equal(facts.read_to_the_end, false);
+    assert.ok(facts.read.length > 50);
+    assert.ok(JSON.stringify(facts).length < 12000);
+    assert.ok(images.length <= 4);
   });
 });

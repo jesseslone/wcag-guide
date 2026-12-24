@@ -15,8 +15,8 @@ picture of the same place now, a few at a time. Each verdict is saved to
 <out>/<run>/verdicts.jsonl as it is made; run it again to continue.
 
 With --manual it looks instead at the pictures a scan took for the manual
-checks (scan_options.review_packets): focus, 320-pixel width and alt text on
-sample pages. The app keeps those verdicts; run it again to continue.
+checks (scan_options.review_packets): focus, 320-pixel width, alt text and
+what a screen reader would say, on sample pages. The app keeps those verdicts; run it again to continue.
 
 Options:
   --run <id>          Scan run to review (required)

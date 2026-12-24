@@ -86,6 +86,7 @@ hvt_summary="$(
 
 patch_payload='{
   "status": "in_progress",
+  "changed_by": "Smoke Test",
   "note": "validated by smoke script"
 }'
 

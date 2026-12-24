@@ -481,6 +481,10 @@
               "top_pages"
             ],
             "properties": {
+              "dashboard_url": {
+                "type": "string",
+                "description": "The person's view of the same data."
+              },
               "generated_at": {
                 "type": "string",
                 "format": "date-time"
@@ -666,6 +670,10 @@
               "top_pages"
             ],
             "properties": {
+              "dashboard_url": {
+                "type": "string",
+                "description": "The person's view of the same data."
+              },
               "generated_at": {
                 "type": "string",
                 "format": "date-time"
@@ -970,6 +978,10 @@
               "run"
             ],
             "properties": {
+              "dashboard_url": {
+                "type": "string",
+                "description": "The person's view of the same data."
+              },
               "generated_at": {
                 "type": "string",
                 "format": "date-time"
@@ -1031,6 +1043,10 @@
               "run"
             ],
             "properties": {
+              "dashboard_url": {
+                "type": "string",
+                "description": "The person's view of the same data."
+              },
               "generated_at": {
                 "type": "string",
                 "format": "date-time"
@@ -1082,6 +1098,10 @@
                 "type": "string",
                 "minLength": 1
               },
+              "new_target": {
+                "type": "boolean",
+                "description": "Pass true only to start a separate history for an address another site already scans. Without it, that is refused with same_site."
+              },
               "scan_options": {
                 "$ref": "#/$defs/scan_options"
               }
@@ -1095,6 +1115,10 @@
               "run"
             ],
             "properties": {
+              "dashboard_url": {
+                "type": "string",
+                "description": "The person's view of the same data."
+              },
               "generated_at": {
                 "type": "string",
                 "format": "date-time"
@@ -1411,7 +1435,7 @@
         {
           "name": "get_next_review_packet",
           "title": "Get next review packet",
-          "description": "The next small piece of the manual checks to judge: one check on one page, as a question, facts and up to 4 pictures. No browser needed; you must be able to see images. Judge it, call record_packet_verdict, and ask again until packet is null. Each packet is given at most twice, so this always ends, and it carries on where the last agent stopped. Needs a scan run with scan_options.review_packets true.",
+          "description": "The next small piece of the manual checks to judge: one check on one page (focus, 320-pixel width, alt text, or the page as a simulated screen reader reads it), as a question, facts and up to 4 pictures. No browser needed; you must be able to see images. Judge it, call record_packet_verdict, and ask again until packet is null. Each packet is given at most twice, so this always ends, and it carries on where the last agent stopped. Needs a scan run with scan_options.review_packets true.",
           "read_only": false,
           "input_schema": {"type": "object", "additionalProperties": false, "required": ["scan_run_id"], "properties": {
             "scan_run_id": {"type": "string", "format": "uuid"},
@@ -1427,12 +1451,12 @@
         {
           "name": "record_packet_verdict",
           "title": "Record packet verdict",
-          "description": "Record what you saw in one packet from get_next_review_packet. problem: you can point at the row or picture. no_problem_seen: you looked at all of it. unclear: the pictures do not settle it. The report shows these as an agent's look at sample pages, never as a pass for the site. Confirm a problem on the page before you use report_issue for it.",
+          "description": "Record what you saw in one packet from get_next_review_packet. problem: you can point at the row, line or picture. no_problem_seen: you looked at all of it. unclear: the pictures do not settle it. The report shows these as an agent's look at sample pages, never as a pass for the site. Confirm a problem on the page before you use report_issue for it.",
           "read_only": false,
           "input_schema": {"type": "object", "additionalProperties": false, "required": ["packet_id", "verdict", "reason"], "properties": {
             "packet_id": {"type": "string", "format": "uuid"},
             "verdict": {"type": "string", "enum": ["problem", "no_problem_seen", "unclear"]},
-            "reason": {"type": "string", "maxLength": 1000, "description": "What you saw, with the row or image numbers."},
+            "reason": {"type": "string", "maxLength": 1000, "description": "What you saw, with the row, line or image numbers."},
             "model": {"type": "string", "maxLength": 120, "description": "The model that looked."},
             "recorded_by": {"type": "string", "maxLength": 120, "description": "Who you are working for."}
           }},
@@ -1744,6 +1768,10 @@
         "base_url": {
           "type": "string",
           "format": "uri"
+        },
+        "rescan_every_days": {
+          "type": ["integer", "null"],
+          "description": "Days between scheduled full scans, or null when none is set."
         }
       }
     },
@@ -1777,7 +1805,7 @@
         },
         "review_packets": {
           "type": "boolean",
-          "description": "Collect pictures for the manual checks on up to 3 pages, the first in each part of the site: focus on each Tab press, the page 320 pixels wide, and images beside their alt text. Off unless true. Presses Tab but never Enter, and submits nothing. The pictures show whatever the page shows, so leave it off for pages with private information. Judge them with get_next_review_packet."
+          "description": "Collect pictures for the manual checks on up to 3 pages, the first in each part of the site: focus on each Tab press, the page 320 pixels wide, images beside their alt text, and what a simulated screen reader says, line by line. Off unless true. Presses Tab but never Enter, and submits nothing. The pictures show whatever the page shows, so leave it off for pages with private information. Judge them with get_next_review_packet."
         },
         "check_pdfs": {
           "type": "boolean",
@@ -2418,6 +2446,9 @@
               "items": {
                 "type": "string"
               }
+            },
+            "wcag": {
+              "description": "The WCAG criteria this rule maps to."
             }
           }
         },

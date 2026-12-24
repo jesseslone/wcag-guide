@@ -12,6 +12,10 @@ const questions = {
   "alt-text": {
     criteria: ["1.1.1"],
     question: "Compare each numbered picture with its entry in the facts. Does the alternative text (alt, or aria_label) say what the picture is there for? alt null means there is none at all, which is a problem unless aria_label is set. An empty alt is right for decoration, or when link_text already says the same, and wrong when the picture carries information or is the only thing in a link. If pictures are hidden behind something else, say unclear."
+  },
+  "screen-reader": {
+    criteria: ["1.3.2", "1.3.1", "2.4.4", "4.1.2"],
+    question: "read is what a simulated screen reader says from the top of the page down, with the picture that shows each place. Compare it with the pictures, one question at a time, and report every problem, not only the first. 1. Order: is a line read where it makes no sense? 2. Names: is a button, link, field or informative image read with no name, or a link whose purpose is unclear even with the lines around it? 3. Roles: does something look like a button, link, field or heading in the picture, but is read as plain text with no such word before it? 4. Hidden: does shown_but_hidden_from_screen_readers hold something a listener needs and is not told in read? Not problems: text marked not visible that helps a listener, such as a skip link; decoration that is hidden; a menu read before the main content. This check does not read what is in this_check_cannot_read, or text added by CSS, so never call those missing. If read_to_the_end is false, judge only what was read."
   }
 };
 

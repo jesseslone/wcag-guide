@@ -1061,6 +1061,32 @@ test("a person sees what an agent saw, how to have the rest looked at, and turns
   }
 });
 
+test("a person reads what a screen reader would say, beside the pictures", async () => {
+  const app = await startApp();
+  app.repository.reviewPackets.push({
+    id: "99999999-9999-4999-8999-999999999994", scan_run_id: runIds[0], check_id: "screen-reader", page_url: "https://agency.test/", position: 1,
+    facts: { read: ["1 [picture 1] heading, <b>Members</b>, level 1", "2 [picture 1] button"], read_to_the_end: false, shown_but_hidden_from_screen_readers: ["Office closed Friday"], this_check_cannot_read: ["iframe: Map"] },
+    images: [{ id: "88888888-8888-4888-8888-888888888884", image: picture }]
+  });
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
+    await page.goto(`${app.baseUrl}/dashboard#/runs/${runIds[0]}`);
+    const packet = page.locator('[data-open-key^="packet-"]').first();
+    await packet.locator("summary").click();
+    assert.match(await packet.locator("summary").innerText(), /Read as a screen reader \(simulated\)/);
+    const read = packet.getByRole("region", { name: /What a screen reader would say/ });
+    assert.match(await read.innerText(), /1 \[picture 1\] heading, <b>Members<\/b>, level 1\n+2 \[picture 1\] button/);
+    assert.match(await packet.innerText(), /only the first part/i);
+    assert.match(await packet.innerText(), /Office closed Friday/);
+    assert.match(await packet.innerText(), /iframe: Map/);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, "nothing scrolls sideways on a phone");
+  } finally {
+    await browser.close();
+    app.server.close();
+  }
+});
+
 test("a person reads all of an agent's note and confirms it under their own name", async () => {
   const app = await startApp();
   const note = `Tabbed through three templates. ${"Every stop was reached in order. ".repeat(12)}The home page fails.`;

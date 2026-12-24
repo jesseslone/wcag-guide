@@ -514,11 +514,20 @@ function normalizeHvtGroupArgs(args) {
   };
 }
 
+function optionalBoolean(value, field) {
+  if (value !== undefined && typeof value !== "boolean") {
+    throw new McpError({ jsonRpcCode: -32602, errorCode: "bad_request", message: `${field} must be true or false` });
+  }
+  return value;
+}
+
+const scanSwitches = ["dark_mode", "review_packets", "check_pdfs"];
+
 function normalizeScanOptions(value) {
   const input = ensureObject(value, "scan_options must be an object");
   assertAllowedKeys(
     input,
-    new Set(["max_pages", "max_depth", "concurrency", "retries"]),
+    new Set(["max_pages", "max_depth", "concurrency", "retries", ...scanSwitches]),
     "scan_options"
   );
 
@@ -526,7 +535,8 @@ function normalizeScanOptions(value) {
     max_pages: optionalInteger(input.max_pages, "scan_options.max_pages", { minimum: 1, maximum: 5000 }),
     max_depth: optionalInteger(input.max_depth, "scan_options.max_depth", { minimum: 0, maximum: 20 }),
     concurrency: optionalInteger(input.concurrency, "scan_options.concurrency", { minimum: 1, maximum: 20 }),
-    retries: optionalInteger(input.retries, "scan_options.retries", { minimum: 0, maximum: 5 })
+    retries: optionalInteger(input.retries, "scan_options.retries", { minimum: 0, maximum: 5 }),
+    ...Object.fromEntries(scanSwitches.map((key) => [key, optionalBoolean(input[key], `scan_options.${key}`)]))
   };
 }
 
@@ -535,7 +545,8 @@ function compactScanOptions(scanOptions) {
     max_pages: scanOptions.max_pages,
     max_depth: scanOptions.max_depth,
     concurrency: scanOptions.concurrency,
-    retries: scanOptions.retries
+    retries: scanOptions.retries,
+    ...Object.fromEntries(scanSwitches.filter((key) => scanOptions[key] !== undefined).map((key) => [key, scanOptions[key]]))
   };
 }
 
@@ -1164,7 +1175,8 @@ export class SiteUaMcpAdapter {
         "base_url",
         "reason",
         "scan_options",
-        "compliance_profile_id"
+        "compliance_profile_id",
+        "new_target"
       ]),
       "arguments"
     );
@@ -1179,16 +1191,14 @@ export class SiteUaMcpAdapter {
       );
     const { scan_target: scanTarget } = baseUrl === undefined
       ? await this.service.getScanTarget(targetIdentity)
-      : await this.service.upsertScanTarget({
-        scan_target: {
-          ...targetIdentity,
-          base_url: baseUrl
-        }
-      });
+      // Registering it here first would get past the check for a site that
+      // already scans this address.
+      : { scan_target: { ...targetIdentity, base_url: baseUrl } };
     const created = await this.service.createScanRun(
       {
         scan_target: scanTarget,
         reason,
+        ...(value.new_target === true ? { new_target: true } : {}),
         ...(complianceProfileId !== undefined ? { compliance_profile_id: complianceProfileId } : {}),
         ...(scanOptions ? { scan_options: scanOptions } : {})
       },

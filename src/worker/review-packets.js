@@ -6,6 +6,8 @@
 //
 // It never presses Enter or Space or follows a link, and it stops any request
 // that would send something, such as a field that saves when focus leaves it.
+import { readAsScreenReader } from "./screen-reader.js";
+
 const MAX_STOPS = 28;
 const STOPS_PER_SHEET = 7;
 // Tab presses spent inside one frame, which the page cannot see into.
@@ -14,8 +16,10 @@ const MAX_IMAGES = 12;
 const REFLOW_WIDTH = 320;
 const REFLOW_SLICE = 1100;
 const REFLOW_SLICES = 3;
+const READ_SLICE = 1400;
+const READ_SLICES = 3;
 
-export const packetChecks = Object.freeze(["focus", "reflow", "alt-text"]);
+export const packetChecks = Object.freeze(["focus", "reflow", "alt-text", "screen-reader"]);
 
 export class ViewportError extends Error {}
 
@@ -255,6 +259,29 @@ async function altPacket(page, step) {
   return { facts: { images_on_page: total, images_shown: images.length, images }, images: sheets, ...(total === 0 ? { not_captured: "The page shows no images." } : {}) };
 }
 
+// What a screen reader would say, in order, beside the page it says it about.
+async function screenReaderPacket(page, step) {
+  const view = page.viewportSize();
+  step();
+  await page.evaluate(() => { document.activeElement?.blur?.(); window.scrollTo({ top: 0, left: 0, behavior: "instant" }); });
+  await page.waitForTimeout(120);
+  const facts = await readAsScreenReader(page, { pictureHeight: READ_SLICE, pictures: READ_SLICES });
+  if (facts.read.length === 0) {
+    return { facts, images: [], not_captured: "The screen reader check found nothing to read on this page." };
+  }
+  const height = await page.evaluate(() => document.documentElement.scrollHeight);
+  const shown = Math.min(height, READ_SLICE * READ_SLICES);
+  const images = [];
+  for (let y = 0; y < shown; y += READ_SLICE) {
+    step();
+    images.push(await page.screenshot({
+      type: "jpeg", quality: 70, fullPage: true, scale: "css", timeout: 8000,
+      clip: { x: 0, y, width: view.width, height: Math.min(READ_SLICE, shown - y) }
+    }));
+  }
+  return { facts: { ...facts, page_height: height, height_shown: shown }, images };
+}
+
 // Text cut through the middle of an emoji, or holding a null, cannot be
 // stored as JSON, and would take the scan's results down with it.
 export function storable(value) {
@@ -264,7 +291,7 @@ export function storable(value) {
   return value;
 }
 
-const takers = { focus: focusPacket, reflow: reflowPacket, "alt-text": altPacket };
+const takers = { focus: focusPacket, reflow: reflowPacket, "alt-text": altPacket, "screen-reader": screenReaderPacket };
 
 export async function takeReviewPackets(page, { timeLimitMs = 60000, now = Date.now } = {}) {
   const address = () => page.url().split("#")[0];

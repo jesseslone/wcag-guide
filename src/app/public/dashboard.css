@@ -1311,6 +1311,19 @@ main:focus,
   margin-top: 12px;
 }
 
+.packet-spoken {
+  max-height: 320px;
+  overflow: auto;
+  margin-top: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--border, currentColor);
+  overflow-wrap: anywhere;
+}
+
+.packet-spoken p {
+  margin: 0 0 4px;
+}
+
 .packet-pictures img {
   display: block;
   max-width: 100%;

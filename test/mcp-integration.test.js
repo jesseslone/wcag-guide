@@ -31,6 +31,9 @@ async function withMcp(fn, options = {}) {
   });
 
   await client.connect(transport);
+  // As real clients do. From here on, the client checks every result against
+  // the tool's published schema.
+  await client.listTools();
 
   try {
     await fn({
@@ -57,7 +60,7 @@ async function withMcp(fn, options = {}) {
 test("MCP initialize advertises frozen capabilities and tool catalog", async () => {
   await withMcp(async ({ client }) => {
     assert.equal(client.getServerVersion()?.name, "wcag-guide");
-    assert.equal(client.getServerVersion()?.version, "0.4.0");
+    assert.equal(client.getServerVersion()?.version, "0.5.0");
     assert.deepEqual(client.getServerCapabilities()?.tools, { listChanged: false });
     assert.deepEqual(client.getServerCapabilities()?.resources, {
       subscribe: false,
@@ -591,6 +594,28 @@ test("target management and mutation tools preserve validation, audit trail, and
     assert.equal(fullScan.structuredContent.run.scan_options.max_pages, 50);
     assert.equal(fullScan.structuredContent.run.compliance_profile.id, "enhanced_22_aa");
     assert.equal(fullScan.structuredContent.run.scan_target.base_url, "https://example.org");
+
+    // Every option the tool's schema offers is taken, and comes back.
+    const { tools } = await client.listTools();
+    const offered = Object.keys(tools.find((tool) => tool.name === "trigger_full_scan").inputSchema.properties.scan_options.properties
+      ?? tools.find((tool) => tool.name === "trigger_full_scan").inputSchema.$defs.scan_options.properties);
+    const chosen = Object.fromEntries(offered.map((key) => [key, ["max_pages", "max_depth", "concurrency", "retries"].includes(key) ? 2 : true]));
+    assert.equal(chosen.review_packets, true);
+    const withOptions = await client.callTool({
+      name: "trigger_full_scan",
+      arguments: { site_key: "example-org", environment: "adhoc", branch: "live", base_url: "https://example.org", reason: "All options", scan_options: chosen }
+    });
+    assert.equal(withOptions.isError, undefined, JSON.stringify(withOptions.content));
+    assert.deepEqual(withOptions.structuredContent.run.scan_options, chosen);
+
+    // The same address under another name would split its history.
+    const again = { site_key: "example-org", environment: "adhoc", branch: "second", base_url: "https://example.org/", reason: "Same site, new name" };
+    const refused = await client.callTool({ name: "trigger_full_scan", arguments: again });
+    assert.equal(refused.isError, true);
+    assert.match(refused.content[0].text, /same_site/);
+    const separate = await client.callTool({ name: "trigger_full_scan", arguments: { ...again, new_target: true } });
+    assert.equal(separate.isError, undefined, JSON.stringify(separate.content));
+    assert.equal(separate.structuredContent.run.scan_target.branch, "second");
 
     const auditLog = readLogs().find((entry) => entry.event === "tool_call" && entry.tool === "trigger_page_rescan");
     assert.equal(auditLog.outcome, "ok");

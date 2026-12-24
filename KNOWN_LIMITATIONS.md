@@ -11,6 +11,7 @@ Current limitations of the WCAG-Guide scanner and dashboard.
 - False positives and false negatives are possible, especially on dynamic or highly scripted pages.
 - Evidence is a selector, a snippet, the page URL and, where the element can be found, a small picture before and after a fix. There is no full DOM snapshot.
 - Pictures for the manual checks cover up to 3 pages, 28 Tab presses and 12 images a page, and the first 3,300 pixels at 320 wide. What an agent sees in them is a sample, can be wrong, and needs confirming on the page. The pictures show whatever the page shows, and a reviewer such as pi or claude sends them to its model provider.
+- The screen reader check is a simulation (Guidepup's virtual screen reader), of up to about 9,000 characters a page, as the page loads. It does not read inside web components or frames, or text added by CSS, and does not open menus. VoiceOver, NVDA and JAWS can say things differently.
 - Dark mode is checked only on sites that follow the device's colour setting. A site that changes only through its own toggle button is checked in light mode.
 - Headless scans run only against local addresses. Public sites are scanned in the attended, headed browser.
 

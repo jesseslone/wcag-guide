@@ -500,7 +500,7 @@ function renderReviewPackets(report) {
 </table>`;
 }
 
-const packetNames = { focus: "Focus when pressing Tab", reflow: "Page at 320 pixels wide", "alt-text": "Alt text" };
+const packetNames = { focus: "Focus when pressing Tab", reflow: "Page at 320 pixels wide", "alt-text": "Alt text", "screen-reader": "Read as a screen reader (simulated)" };
 
 function renderManualChecks(checks, date, packets = []) {
   const problemPages = (id) => packets.filter((packet) => packet.check_id === id && packet.verdict === "problem").length;
